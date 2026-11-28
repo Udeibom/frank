@@ -48,29 +48,30 @@ DIFFERENT = re.compile(r"\b(something|quite|completely|totally|entirely|very)?\s
                        r"not (quite )?(it|right)|isn'?t (quite )?(it|right)|nope|try again|something else", re.I)
 
 
-def wants_different(text: str) -> bool:
+def wants_different(text: str, interpreted: dict[str, Any] | None = None) -> bool:
+    if isinstance(interpreted, dict):
+        flag = interpreted.get("wants_new_direction")
+        if flag is True or (isinstance(flag, str) and flag.strip().lower() in ("true", "yes", "1")):
+            return True
     return bool(DIFFERENT.search(text or ""))
 
 
-def contrast(fp: dict[str, Any]) -> dict[str, Any]:
-    """
-    The changes that make the next direction clearly different from every one heard: a sound family not heard
-    yet (all of them before any repeats), the other side of the energy, and another way of moving.
-    Returns only the fields to update.
-    """
-    now = palette_for(fp)
-    heard = [h for h in (fp.get("heard_palettes") or []) if isinstance(h, int)]
+def contrast(fp: dict[str, Any], update: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Move to a sound family not heard yet, keeping any change the person's words already implied."""
+    update = update or {}
+    base = {**(fp or {}), **update}
+    now = palette_for(base)
+    heard = [h for h in (base.get("heard_palettes") or []) if isinstance(h, int)]
     heard = list(dict.fromkeys([*heard, now]))
     fresh = [i for i in range(len(PALETTES)) if i not in heard] or [i for i in range(len(PALETTES)) if i != now]
-    energy = float(fp_utils.normalize(fp)["energy_level"])
-    feel = fp.get("tempo_feel") if fp.get("tempo_feel") in MOVEMENTS else "steady"
-    nxt_feel = MOVEMENTS[(MOVEMENTS.index(feel) + 2) % len(MOVEMENTS)]
-    return {
-        "texture_palette": fresh[0],
-        "heard_palettes": heard,
-        "energy_level": round(max(0.1, min(0.9, energy - 0.3 if energy >= 0.5 else energy + 0.3)), 2),
-        "tempo_feel": nxt_feel,
-    }
+    out: dict[str, Any] = {"texture_palette": fresh[0], "heard_palettes": heard}
+    if "energy_level" not in update:
+        energy = float(fp_utils.normalize(base)["energy_level"])
+        out["energy_level"] = round(max(0.1, min(0.9, energy - 0.3 if energy >= 0.5 else energy + 0.3)), 2)
+    if "tempo_feel" not in update:
+        feel = base.get("tempo_feel") if base.get("tempo_feel") in MOVEMENTS else "steady"
+        out["tempo_feel"] = MOVEMENTS[(MOVEMENTS.index(feel) + 2) % len(MOVEMENTS)]
+    return out
 
 
 TEXTURE_FINGERPRINT_FIELDS = (

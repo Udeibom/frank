@@ -261,7 +261,7 @@ export default function FeelingPage() {
 
   function retry(d: Direction) {
     remove(d.id)
-    void runTextureGeneration()
+    void handleSend("Try something quite different.")
   }
 
   // ─── What Frank is saying on the stage ───

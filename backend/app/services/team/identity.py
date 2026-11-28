@@ -147,6 +147,8 @@ async def handle_reply(project_id: str, result: dict[str, Any], user_message: st
     if name:
         result["message"] = ASK
         result.pop("fingerprint_update", None)          # nothing moves toward anyone's sound
+        result.pop("wants_new_direction", None)
+        result.pop("direction_change", None)
         result["actions"] = []
     elif room and not loved:
         try:

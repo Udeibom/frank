@@ -85,16 +85,17 @@ def test_cache_key_is_deterministic(fp):
 
 @settings(deadline=None)   # the first calls warm caches; timing is not what is tested
 @given(fingerprints, st.lists(st.text(max_size=8), max_size=4))
-def test_cache_key_ignores_fields_that_do_not_shape_the_texture(fp, genres):
-    """genre_proximity doesn't change the generated texture, so it mustn't
-    change the cache key (otherwise identical textures re-render)."""
+def test_cache_key_tracks_every_render_choice(fp, genres):
+    from dataclasses import asdict
+
+    from app.services.generation.styles import pick_style
     from app.services.generation.texture import palette_for
 
     a = texture_cache_key(fp)
     other = {**fp, "genre_proximity": genres}
     b = texture_cache_key(other)
-    # Genres shape a texture only by choosing its sound family (core-path spec 15): same family, same key.
-    assert (a == b) is (palette_for(fp) == palette_for(other))
+    same = (palette_for(fp), asdict(pick_style(fp))) == (palette_for(other), asdict(pick_style(other)))
+    assert (a == b) is same
 
 
 @settings(deadline=None)   # the first calls warm caches; timing is not what is tested

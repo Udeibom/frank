@@ -64,6 +64,9 @@ async def feel_conversation(
     update = result.get("fingerprint_update", {}) or {}
     from app.services.generation import texture as texture_svc
 
+    approved = any(a.type == "approve_direction" for a in actions)
+    wants_new = texture_svc.wants_different(body.message, result) and not approved
+
     # Belt-and-suspenders: if the key was measured from the person's actual
     # singing or humming, the LLM must not overwrite it with a mood-inferred
     # guess. The prompt already tells the model not to do this, but we enforce
@@ -72,10 +75,8 @@ async def feel_conversation(
         update.pop("key", None)
         update.pop("mode", None)
 
-    if texture_svc.wants_different(body.message):
-        # "Try something different" really is different (core-path spec 15, 4.1): another sound family, the other
-        # side of the energy, another way of moving, and a new direction is played.
-        update = {**update, **texture_svc.contrast({**(body.fingerprint or {}), **update})}
+    if wants_new:
+        update = {**update, **texture_svc.contrast({**(body.fingerprint or {}), **update}, update)}
         if not any(a.type == "generate_texture" for a in actions):
             actions.append(ConversationAction(type="generate_texture", params={}))
     result["fingerprint_update"] = update

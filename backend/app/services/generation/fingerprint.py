@@ -10,6 +10,7 @@ stable hash for caching generated textures.
 from __future__ import annotations
 import hashlib
 import json
+from dataclasses import asdict
 
 # Sensible defaults for a fingerprint that's only partially filled in.
 DEFAULTS = {
@@ -134,11 +135,10 @@ def _palette(fp: dict) -> int:
 
 
 def texture_cache_key(fingerprint: dict) -> str:
-    """
-    A deterministic hash of the musical parameters that affect a texture.
-    Identical parameters -> identical key -> reuse the cached texture.
-    """
+    """A deterministic hash of everything used to render a texture."""
     fp = normalize(fingerprint)
+    from app.services.generation.styles import pick_style
+
     relevant = {
         "key": fp["key"],
         "mode": fp["mode"],
@@ -148,8 +148,8 @@ def texture_cache_key(fingerprint: dict) -> str:
         "density": round(fp["density"], 2),
         "warmth": round(fp["warmth"], 2),
         "brightness": round(fp["brightness"], 2),
-        # The sound family it plays on (core-path spec 15, 4.1): a different direction is a different file.
         "palette": _palette(fp),
+        "style": asdict(pick_style(fp)),
     }
     blob = json.dumps(relevant, sort_keys=True)
     return hashlib.sha256(blob.encode()).hexdigest()[:16]

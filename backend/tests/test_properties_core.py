@@ -174,6 +174,25 @@ def test_the_founders_reactions_ask_for_a_different_direction(said):
     assert texture.wants_different(said)
 
 
+@pytest.mark.parametrize("said", ["Try mellow.", "make it darker", "you just repeated direction two", "more urgent", "less busy"])
+def test_any_understood_direction_change_asks_for_a_new_direction(said):
+    assert texture.wants_different(said, {"wants_new_direction": True})
+
+
+@pytest.mark.parametrize("said", ["yes, that's it", "keep this one"])
+def test_approval_does_not_force_a_new_direction(said):
+    assert not texture.wants_different(said, {"wants_new_direction": False})
+
+
+def test_contrast_keeps_the_change_the_persons_words_implied():
+    fp = {"energy_level": 0.4, "tempo_feel": "steady"}
+    update = {"energy_level": 0.1}
+    nxt = {**fp, **update, **texture.contrast(fp, update)}
+    assert nxt["energy_level"] == 0.1
+    assert nxt["tempo_feel"] != fp["tempo_feel"]
+    assert texture.palette_for(nxt) != texture.palette_for(fp)
+
+
 # ─── Requirement 6.2: a reaction is never kept as the song's description ─
 
 from app.services.finish import intent  # noqa: E402

@@ -138,6 +138,8 @@ Always respond with a JSON object:
   "message": "what you say — warm, sensory, plain language, usually ending with a \
 question or an offer to hear a sound",
   "fingerprint_update": { partial fingerprint fields you've inferred this turn },
+  "wants_new_direction": true or false,
+  "direction_change": "plain words for the shift they asked for, or empty",
   "actions": [ ... ]
 }
 
@@ -153,6 +155,16 @@ If the current fingerprint already has "key_from_hum": true or "key_from_tune": 
 the key and mode were measured from the person's actual singing or humming. Do NOT
 include "key" or "mode" in fingerprint_update in that case — the audio evidence is
 more reliable than a guess from words. You may still set all other fields freely.
+
+NEW DIRECTIONS — judge the meaning, not particular words:
+Set "wants_new_direction" to true whenever the person asks to hear another take or to
+move the feeling: "try mellow", "make it darker", "more urgent", "less busy", "not that",
+"you just repeated it", "go warmer", or anything else that means a different direction.
+They may use any English word; understand what it means and which way it moves the song.
+Set it false for clear approval ("that's it") or for an answer that only replies to your
+question without asking to hear a new direction.
+Put the shift they asked for in "direction_change" in plain words. Do not set
+"texture_palette" or "heard_palettes"; the app chooses a sound family not already heard.
 
 ACTIONS — exactly two possible:
 1. When you have enough of a direction to play something, offer a texture:
@@ -183,6 +195,13 @@ def build_feel_lab_messages(
             "Here's the musical direction so far (internal — never mention these "
             f"words to the user):\n{_json.dumps(fingerprint, indent=2)}"
         )
+        heard = [h for h in (fingerprint.get("heard_palettes") or []) if isinstance(h, int)]
+        if heard:
+            from app.services.generation.texture import PALETTES
+
+            names = ", ".join(PALETTES[i][0] for i in heard if 0 <= i < len(PALETTES))
+            if names:
+                context += f"\nSound families already heard: {names}. Choose a new one for a new direction."
     else:
         context = "No direction established yet — this is the start."
 
