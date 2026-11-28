@@ -134,12 +134,17 @@ def _palette(fp: dict) -> int:
     return palette_for(fp)
 
 
-def texture_cache_key(fingerprint: dict) -> str:
+def texture_cache_key(fingerprint: dict, variation: int = 0) -> str:
     """A deterministic hash of everything used to render a texture."""
     fp = normalize(fingerprint)
     from app.services.generation.styles import pick_style
 
+    try:
+        variation = max(0, int(variation))
+    except (TypeError, ValueError, OverflowError):
+        variation = 0
     relevant = {
+        "variation": variation,
         "key": fp["key"],
         "mode": fp["mode"],
         "tempo_bpm": fp["tempo_bpm"],

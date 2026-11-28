@@ -193,6 +193,20 @@ def test_contrast_keeps_the_change_the_persons_words_implied():
     assert texture.palette_for(nxt) != texture.palette_for(fp)
 
 
+def test_each_new_direction_is_a_different_musical_take():
+    fp = {"key": "A minor", "energy_level": 0.7, "density": 0.8, "tempo_feel": "building", "texture_palette": 5}
+    takes = [texture.texture_seed(fp, i) for i in range(8)]
+    loops = {tuple(tuple(chord) for chord in take["harmony"]["chords"]) for take in takes}
+    assert len({take["seed"] for take in takes}) == len(takes)
+    assert len(loops) > 1
+    assert len({fp_utils.texture_cache_key(fp, i) for i in range(len(takes))}) == len(takes)
+
+
+def test_the_same_direction_variation_reproduces_the_exact_music():
+    fp = {"key": "D major", "energy_level": 0.6, "density": 0.5, "tempo_feel": "steady"}
+    assert texture.texture_seed(fp, 3) == texture.texture_seed(fp, 3)
+
+
 # ─── Requirement 6.2: a reaction is never kept as the song's description ─
 
 from app.services.finish import intent  # noqa: E402

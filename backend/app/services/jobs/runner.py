@@ -34,8 +34,9 @@ async def run_texture_job(
     try:
         await jobs_db.mark_processing(job_id)
 
-        cache_key = fp_utils.texture_cache_key(fingerprint)
-        seed = texture_seed(fingerprint)
+        variation = len(await feel_db.list_textures(project_id))
+        cache_key = fp_utils.texture_cache_key(fingerprint, variation)
+        seed = texture_seed(fingerprint, variation)
 
         # Cache hit — reuse the existing texture, no re-render.
         cached = await feel_db.find_cached_texture(project_id, cache_key)
@@ -48,7 +49,7 @@ async def run_texture_job(
             return
 
         # Render off the event loop so we don't block other requests.
-        wav = await run_heavy(generate_texture_wav, fingerprint)
+        wav = await run_heavy(generate_texture_wav, fingerprint, variation)
 
         # Store the audio, then create the texture record (the versioning step
         # for this asset) with the explicit cache key and fingerprint link.

@@ -16,6 +16,7 @@ import re
 from typing import Any
 
 from app.services.generation import theory, composer, renderer, fingerprint as fp_utils
+from app.services.generation.rng import derive_seed, rng_for
 from app.services.generation.styles import pick_style
 
 TEXTURE_BARS = 4
@@ -80,13 +81,27 @@ TEXTURE_FINGERPRINT_FIELDS = (
 )
 
 
-def texture_seed(fingerprint: dict) -> dict:
+def texture_seed(fingerprint: dict, variation: int = 0) -> dict:
     fp = fp_utils.normalize(fingerprint)
+    style = pick_style(fp)
+    palette = palette_for(fp)
+    try:
+        variation = max(0, int(variation))
+    except (TypeError, ValueError, OverflowError):
+        variation = 0
+    music_seed = derive_seed(
+        "feel-texture", variation, fp["key"], fp["mode"], fp["tempo_feel"],
+        round(fp["energy_level"], 2), round(fp["density"], 2), round(fp["brightness"], 2),
+        round(fp["warmth"], 2), palette,
+    )
     prog = theory.build_progression(
         key=fp["key"],
         energy=fp["energy_level"],
         tempo_feel=fp["tempo_feel"],
         mode=fp["mode"],
+        variant=rng_for(music_seed, "progression").randrange(8),
+        extension=style.extension,
+        seed=derive_seed(music_seed, "voicing"),
     )
     texture_density = min(fp["density"], 0.45)
     layers = ["keys", "pad"]
@@ -94,29 +109,30 @@ def texture_seed(fingerprint: dict) -> dict:
         layers.append("drums")
     if fp["tempo_feel"] in ("building", "driving") and fp["energy_level"] >= 0.4:
         layers.append("arp")
-    palette = palette_for(fp)
     snapshot = {k: fp.get(k) for k in TEXTURE_FINGERPRINT_FIELDS}
     snapshot["density"] = texture_density
     snapshot["texture_palette"] = palette
-    return {"bars": TEXTURE_BARS, "palette": palette, "layers": layers, "harmony": prog, "fingerprint": snapshot}
+    return {"bars": TEXTURE_BARS, "palette": palette, "layers": layers, "harmony": prog,
+            "seed": music_seed, "variation": variation, "fingerprint": snapshot}
 
 
-def generate_texture_wav(fingerprint: dict) -> bytes:
+def generate_texture_wav(fingerprint: dict, variation: int = 0) -> bytes:
     """
     Render a short atmospheric texture from a fingerprint. Returns WAV bytes.
     Synchronous and CPU-bound — always call this from a background job, never
     directly in a request handler.
     """
-    seed = texture_seed(fingerprint)
+    seed = texture_seed(fingerprint, variation)
     fp = fp_utils.normalize({**(fingerprint or {}), **seed["fingerprint"]})
     prog = seed["harmony"]
     texture_density = seed["fingerprint"]["density"]
     layers = seed["layers"]
 
     _, keys, pad, _ = PALETTES[seed["palette"]]
-    ctx = composer.SectionContext(name="intro", parts={"keys": {"preset": keys}, "pad": {"preset": pad},
-                                                        "arp": {"preset": keys}}, style=pick_style(fp),
-                                  tempo_feel=fp["tempo_feel"])
+    ctx = composer.SectionContext(name="intro", index=seed["variation"], seed=seed["seed"],
+                                   parts={"keys": {"preset": keys}, "pad": {"preset": pad},
+                                          "arp": {"preset": keys}}, style=pick_style(fp),
+                                   tempo_feel=fp["tempo_feel"])
 
     parts = composer.compose_section(
         section="intro",

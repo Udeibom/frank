@@ -77,6 +77,11 @@ def test_mode_and_tone_shape_the_texture_cache_key():
     assert texture_cache_key({**base, "brightness": 0.9}) != texture_cache_key(base)
 
 
+def test_each_direction_variation_has_its_own_cache_key():
+    fp = {"key": "C major", "energy_level": 0.6}
+    assert texture_cache_key(fp, 0) != texture_cache_key(fp, 1)
+
+
 @settings(deadline=None)   # the first calls warm caches; timing is not what is tested
 @given(fingerprints)
 def test_cache_key_is_deterministic(fp):
