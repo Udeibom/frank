@@ -232,6 +232,35 @@ def test_a_new_seed_gives_different_music(fp, seed):
     assert a != b
 
 
+@given(st.sampled_from(["keys", "pad", "strings", "arp"]))
+@settings(max_examples=4, deadline=None)
+def test_a_reseed_changes_supporting_part_notes(part):
+    f = fp_utils.normalize({"key": "A minor", "energy_level": 0.6, "density": 0.5, "tempo_feel": "steady"})
+    prog = prog_for(f, 1234)
+
+    def notes(variation):
+        ctx = composer.SectionContext(name="chorus", index=2, seed=1234, style=pick_style(f), tempo_feel=f["tempo_feel"],
+                                      parts={part: {"reseed": variation}} if variation else {})
+        part_out = composer.compose_section("chorus", prog, 4, f["energy_level"], f["density"], layers=[part], ctx=ctx)[0]
+        return [(e.note, round(e.start, 2)) for e in part_out.events]
+
+    assert notes(0) != notes(1)
+
+
+def test_a_reseed_changes_accompaniment_notes():
+    f = fp_utils.normalize({"key": "A minor", "energy_level": 0.6, "density": 0.5, "tempo_feel": "steady"})
+    prog = prog_for(f, 1234)
+    written = [[60, 0.0, 1.0, 80], [64, 1.0, 1.0, 80], [67, 2.0, 1.0, 80]]
+
+    def notes(variation):
+        ctx = composer.SectionContext(name="chorus", index=2, seed=1234, style=pick_style(f), tempo_feel=f["tempo_feel"],
+                                      parts={"accompaniment": {"notes": written, "reseed": variation}})
+        part_out = composer.compose_section("chorus", prog, 4, f["energy_level"], f["density"], layers=["accompaniment"], ctx=ctx)[0]
+        return [(e.note, round(e.start, 2)) for e in part_out.events]
+
+    assert notes(0) != notes(1)
+
+
 @given(fingerprints, seeds)
 @settings(max_examples=30, deadline=None)
 def test_a_returning_verse_is_not_a_copy(fp, seed):

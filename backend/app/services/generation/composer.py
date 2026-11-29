@@ -85,6 +85,7 @@ class SectionContext:
     lead: Any = None                               # the person's own tune (lead.Lead), when this section plays it
     parts: dict = field(default_factory=dict)      # per-part edits from the plan (SectionPlan.parts)
     tempo_feel: str = "steady"                     # how the fingerprint says the song moves
+    part_variation: int = 0
 
 
 # ─────────────────────────────────────────────
@@ -109,6 +110,41 @@ def _room(beat: float, dur: float, bar_len: float = 4.0) -> float:
     return max(0.1, min(dur, bar_len - beat - GAP))
 
 
+def _idea(ctx: SectionContext, name: str, variation: Optional[int] = None) -> int:
+    value = int(ctx.part_variation if variation is None else (variation or 0))
+    return (value + derive_seed(ctx.seed, ctx.index, name + "-idea")) % 4 if value else 0
+
+
+def _voicing_idea(ctx: SectionContext, name: str) -> int:
+    if not ctx.part_variation:
+        return 0
+    return 1 + _idea(ctx, name) + 4 * (int(ctx.part_variation) % 2)
+
+
+def _voicing(chord: list, idea: int) -> list[int]:
+    notes = sorted(int(n) for n in chord)
+    if not idea:
+        return notes
+    out = notes[idea % len(notes):] + notes[:idea % len(notes)]
+    band = (idea - 1) // max(1, len(notes))
+    if band == 1:
+        return [n + 12 for n in out]
+    if band == 2:
+        return out[:-1] + [out[-1] + 12]
+    return out
+
+
+def _key_hits(pattern: list, idea: int) -> list[list[float]]:
+    hits = [[float(beat), float(dur)] for beat, dur in pattern]
+    if idea == 0:
+        return hits[1:] + hits[:1]
+    if idea == 1:
+        return [[max(0.0, beat - 0.25) if beat else beat, dur] for beat, dur in hits]
+    if idea == 2:
+        return hits[:-1] if len(hits) > 1 else hits
+    return [[min(3.75, beat + 0.25), dur] for beat, dur in hits]
+
+
 # ─────────────────────────────────────────────
 # Keys (chords)
 # ─────────────────────────────────────────────
@@ -119,18 +155,23 @@ def compose_chords(progression: dict, bars: int, energy: float, density: float, 
     part = Part("keys", ctx.style.instruments["keys"], False)
     chords = progression["chords"]
     pattern = ctx.style.keys[_tier(density)]
+    idea = _idea(ctx, "keys")
+    voicing = _voicing_idea(ctx, "keys")
+    if idea:
+        pattern = _key_hits(pattern, idea)
     rng = rng_for(ctx.seed, ctx.index, "keys")
 
     for bar in range(bars):
         chord = chords[bar % len(chords)]
         bar_start = bar * 4.0
         hits = [list(h) for h in pattern]
+        notes = _voicing(chord, voicing)
         # Lead into a chorus: the last hit of the bar before it comes in a little early.
         if bar == bars - 1 and ctx.next_name == "chorus" and len(hits) > 1 and rng.random() < 0.65:
             hits[-1] = [3.5, 0.4]
         for beat, dur in hits:
             vel = 50 + energy * 30 + (6 if beat == 0 else 0)
-            for i, note in enumerate(sorted(chord)):
+            for i, note in enumerate(notes):
                 part.events.append(
                     NoteEvent(note, _at(rng, bar_start, beat + 0.008 * i, 0.008), _room(beat, dur), _vel(rng, vel, 5))
                 )
@@ -196,6 +237,44 @@ def _bass_pattern(style: str, pattern: list, tempo_feel: str) -> list[tuple[floa
     return [(beat, kind, dur) for beat, kind, dur in out]
 
 
+def _bass_alternative(pattern: list, idea: int, rng) -> list[tuple[float, str, float]]:
+    out = [[float(beat), kind, float(dur)] for beat, kind, dur in pattern]
+    if idea == 0:
+        for step in out:
+            if step[1] == "root":
+                step[1] = "fifth" if rng.random() < 0.6 else "third"
+            elif step[1] == "fifth":
+                step[1] = "octave"
+    elif idea == 1:
+        for step in out:
+            if step[1] == "root":
+                step[1] = "third"
+            elif step[1] == "fifth":
+                step[1] = "root"
+            elif step[1] == "approach":
+                step[1] = "seventh"
+    elif idea == 2:
+        for step in out:
+            if step[1] == "root":
+                step[1] = "octave"
+            elif step[1] == "third":
+                step[1] = "fifth"
+            elif step[1] == "approach":
+                step[1] = "passing"
+    else:
+        for step in out:
+            if step[1] == "root":
+                step[1] = "fifth"
+            elif step[1] == "fifth":
+                step[1] = "third"
+            elif step[1] == "octave":
+                step[1] = "root"
+        if len(out) > 1:
+            for step in out[1:]:
+                step[0] = max(0.0, step[0] - 0.25)
+    return [(beat, kind, dur) for beat, kind, dur in out]
+
+
 def compose_bass(progression: dict, bars: int, energy: float, density: float, ctx: Optional[SectionContext] = None) -> Part:
     """Bass: follows each chord and steps toward the next one. Busier with higher density."""
     ctx = ctx or SectionContext()
@@ -205,6 +284,8 @@ def compose_bass(progression: dict, bars: int, energy: float, density: float, ct
     scale_pcs = {(progression["root"] + i) % 12 for i in theory.SCALE_INTERVALS[progression["mode"]]}
     pattern = _bass_pattern(ctx.style.name, ctx.style.bass[_tier(density)], ctx.tempo_feel)
     rng = rng_for(ctx.seed, ctx.index, "bass")
+    if ctx.part_variation:
+        pattern = _bass_alternative(pattern, _idea(ctx, "bass"), rng)
 
     for bar in range(bars):
         k = bar % len(roots)
@@ -484,8 +565,9 @@ def compose_pad(progression: dict, bars: int, energy: float, ctx: Optional[Secti
     part = Part("pad", ctx.style.instruments["pad"], False)
     chords = progression["chords"]
     rng = rng_for(ctx.seed, ctx.index, "pad")
+    voicing = _voicing_idea(ctx, "pad")
     for bar in range(bars):
-        for n in chords[bar % len(chords)]:
+        for n in _voicing(chords[bar % len(chords)], voicing):
             part.events.append(NoteEvent(n + 12, bar * 4.0, 3.95, _vel(rng, 40 + energy * 15, 3)))
     return part
 
@@ -496,10 +578,22 @@ def compose_strings(progression: dict, bars: int, energy: float, ctx: Optional[S
     part = Part("strings", ctx.style.instruments["strings"], False)
     chords = progression["chords"]
     rng = rng_for(ctx.seed, ctx.index, "strings")
+    voicing = _voicing_idea(ctx, "strings")
     for bar in range(bars):
-        for n in sorted(chords[bar % len(chords)]):
+        for n in _voicing(chords[bar % len(chords)], voicing):
             part.events.append(NoteEvent(n, bar * 4.0, 3.95, _vel(rng, 46 + energy * 22, 3)))
     return part
+
+
+def _arp_cycle(notes: list, idea: int) -> list[int]:
+    cycle = notes + notes[-2:0:-1]
+    if idea == 0:
+        return cycle[1:] + cycle[:1]
+    if idea == 1:
+        return cycle[::-1]
+    if idea == 2:
+        return notes[::-1] + notes[1:-1]
+    return [n + 12 if i % 3 == 0 else n for i, n in enumerate(cycle)]
 
 
 def compose_arp(progression: dict, bars: int, energy: float, ctx: Optional[SectionContext] = None) -> Part:
@@ -508,9 +602,10 @@ def compose_arp(progression: dict, bars: int, energy: float, ctx: Optional[Secti
     part = Part("arp", ctx.style.instruments["arp"], False)
     chords = progression["chords"]
     rng = rng_for(ctx.seed, ctx.index, "arp")
+    idea = _idea(ctx, "arp")
     for bar in range(bars):
         notes = [n + 12 for n in sorted(chords[bar % len(chords)])]
-        cycle = notes + notes[-2:0:-1]                        # up, then back down without repeating the top
+        cycle = _arp_cycle(notes, idea)
         for k in range(8):
             part.events.append(
                 NoteEvent(cycle[k % len(cycle)], _at(rng, bar * 4.0, k * 0.5, 0.008), 0.42, _vel(rng, 46 + energy * 20, 4))
@@ -681,9 +776,10 @@ def compose_section(
     def setting(name: str) -> tuple[SectionContext, float]:
         """The context and busyness for one part, after the person's edits to that part."""
         edit = ctx.parts.get(name) or {}
+        variation = int(edit.get("reseed", 0) or 0)
         part_ctx = ctx
-        if edit.get("reseed"):
-            part_ctx = replace(ctx, seed=derive_seed(ctx.seed, "reseed", name, int(edit["reseed"])))
+        if variation:
+            part_ctx = replace(ctx, seed=derive_seed(ctx.seed, "reseed", name, variation), part_variation=variation)
         busy = max(0.0, min(1.0, density + 0.3 * float(edit.get("busy", 0.0))))
         return part_ctx, busy
 
@@ -723,10 +819,26 @@ def compose_section(
         # stored on the plan, played by Frank's own engine and editable like any part.
         edit = ctx.parts.get("accompaniment") or {}
         loop_bars = max(1, int(edit.get("bars", bars)))
+        notes = edit.get("notes") or []
+        variation = int(edit.get("reseed", 0) or 0)
+        if variation:
+            idea = _idea(ctx, "accompaniment", variation)
+            shifted = []
+            for i, (n, st, du, ve) in enumerate(notes):
+                if idea == 0:
+                    delta = 12 if i % 2 == 0 else 0
+                elif idea == 1:
+                    delta = 12 if i == 0 else 0
+                elif idea == 2:
+                    delta = -12 if i % 3 == 0 else 0
+                else:
+                    delta = 12
+                shifted.append([max(0, min(127, int(n) + delta)), st, du, ve])
+            notes = shifted[1:] + shifted[:1] if idea == 1 and len(shifted) > 1 else shifted
         events = []
         for rnd in range((bars + loop_bars - 1) // loop_bars):
             off = rnd * loop_bars * 4.0
-            for n, st, du, ve in edit.get("notes") or []:
+            for n, st, du, ve in notes:
                 t = off + float(st)
                 if t < bars * 4.0 - 0.05:
                     events.append(NoteEvent(int(n), t, max(0.05, min(float(du), bars * 4.0 - t - GAP)), int(ve)))

@@ -59,6 +59,18 @@ def test_an_edit_to_one_part_of_one_section_changes_nothing_else(kind, part, idx
     assert all(k[0] == uid and (k[1] == part or k[1] in DERIVED) for k in differ), differ
 
 
+def test_try_another_bass_changes_the_notes_not_only_the_feel():
+    before = plan()
+    idx = next(i for i, s in enumerate(before) if "bass" in s.layers)
+    uid = before[idx].uid
+    after, seed, changes, _ = ops.apply_audible(before, SEED, [{"op": "try_another", "part": "bass", "section": idx}], FP)
+    a = score(before)[(uid, "bass")][1]
+    b = score(after, seed)[(uid, "bass")][1]
+    assert changes
+    assert [(note, start) for note, start, _, _ in a] != [(note, start) for note, start, _, _ in b]
+
+
+
 def test_the_input_plan_is_never_modified_and_a_bad_edit_changes_nothing():
     before = plan()
     frozen = copy.deepcopy(before)
