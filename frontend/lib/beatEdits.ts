@@ -9,8 +9,20 @@ export interface StagedBeatEdit {
 
 const MAX_OPS = 8
 
+function samePlace(a: StagedBeatEdit["where"], b: StagedBeatEdit["where"]): boolean {
+  return a.section === b.section && (a.part ?? "") === (b.part ?? "")
+}
+
+function appliesTo(op: BeatOperation, i: number): boolean {
+  const raw = op.section
+  if (raw === null || raw === undefined) return true
+  if (typeof raw === "number") return raw === i
+  if (Array.isArray(raw)) return raw.some((x) => x === i)
+  return false
+}
+
 export function addBeatEdit(edits: StagedBeatEdit[], edit: StagedBeatEdit): StagedBeatEdit[] {
-  const next = [...edits, edit]
+  const next = [...edits.filter((item) => !samePlace(item.where, edit.where)), edit]
   let extra = next.reduce((total, item) => total + item.ops.length, 0) - MAX_OPS
   while (extra > 0 && next.length) {
     const first = next[0]
@@ -27,6 +39,21 @@ export function addBeatEdit(edits: StagedBeatEdit[], edit: StagedBeatEdit): Stag
 
 export function beatOps(edits: StagedBeatEdit[]): BeatOperation[] {
   return edits.flatMap((edit) => edit.ops)
+}
+
+export function projectedLayers(sections: BeatSection[], edits: StagedBeatEdit[]): string[][] {
+  const layers = sections.map((s) => [...s.layers])
+  for (const item of edits) {
+    for (const op of item.ops) {
+      if (typeof op.part !== "string") continue
+      for (let i = 0; i < layers.length; i++) {
+        if (!appliesTo(op, i)) continue
+        if (op.op === "remove_part") layers[i] = layers[i].filter((p) => p !== op.part)
+        if (op.op === "add_part" && !layers[i].includes(op.part)) layers[i].push(op.part)
+      }
+    }
+  }
+  return layers
 }
 
 export function beatEditWhere(op: BeatOperation, fallback = 0): { section: number; part?: string } {

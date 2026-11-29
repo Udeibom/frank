@@ -12,7 +12,7 @@ import { Pencil } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { ChoiceMenu, type Choice } from "@/components/ui/choice-menu"
 import { PART_NAMES } from "@/lib/api/finish"
-import { isBeatCellStaged, isBeatSectionStaged, stagedSectionLabel, type StagedBeatEdit } from "@/lib/beatEdits"
+import { isBeatCellStaged, isBeatSectionStaged, projectedLayers, stagedSectionLabel, type StagedBeatEdit } from "@/lib/beatEdits"
 import type { BeatOperation, BeatSection } from "@/lib/api/beat"
 
 /** The order parts are listed in (backend generation/ops.py PARTS). */
@@ -47,7 +47,10 @@ export function Arrangement({ sections, progress, busy, working, onPlayFrom, sta
   const [renaming, setRenaming] = useState<number | null>(null)
   const [draft, setDraft] = useState("")
 
-  const parts = PART_ORDER.filter((p) => sections.some((s) => s.layers.includes(p)))
+  const layers = projectedLayers(sections, stagedEdits)
+  const parts = PART_ORDER.filter((p) =>
+    sections.some((s) => s.layers.includes(p)) || layers.some((sectionLayers) => sectionLayers.includes(p)),
+  )
   const total = sections.reduce((a, s) => a + s.bars, 0) || 1
   let acc = 0
   const starts = sections.map((s) => {
@@ -186,6 +189,7 @@ export function Arrangement({ sections, progress, busy, working, onPlayFrom, sta
             key={part}
             part={part}
             sections={sections}
+            layers={layers}
             playingIndex={playingIndex}
             busy={busy}
             working={working}
@@ -219,6 +223,7 @@ export function Arrangement({ sections, progress, busy, working, onPlayFrom, sta
 function PartRow({
   part,
   sections,
+  layers,
   playingIndex,
   busy,
   working,
@@ -227,6 +232,7 @@ function PartRow({
 }: {
   part: string
   sections: BeatSection[]
+  layers: string[][]
   playingIndex: number
   busy: boolean
   working: { section: number; part?: string } | null
@@ -238,7 +244,7 @@ function PartRow({
     <>
       <div className="flex items-center pr-2 text-sm text-ink-2">{name}</div>
       {sections.map((s, i) => {
-        const plays = s.layers.includes(part)
+        const plays = layers[i].includes(part)
         const here = working && working.section === i && (!working.part || working.part === part)
         const staged = isBeatCellStaged(stagedEdits, i, part)
         return (
