@@ -107,4 +107,14 @@ app.include_router(jobs.router)
 
 @app.get("/health", tags=["health"])
 async def health_check() -> dict:
-    return {"status": "ok", "service": "frank-api"}
+    """Health check. Also touches the database so the pinger that keeps this
+    server awake also keeps the Supabase project from pausing (free tier
+    pauses a project after ~7 days of no database activity; the judging
+    window is 6 weeks long)."""
+    db = "ok"
+    try:
+        from app.db.client import get_supabase
+        get_supabase().table("projects").select("id", count="exact").limit(1).execute()
+    except Exception:  # noqa: BLE001 — the health check must never fail
+        db = "unreachable"
+    return {"status": "ok", "service": "frank-api", "database": db}
