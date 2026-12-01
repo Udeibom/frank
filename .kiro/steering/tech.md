@@ -8,84 +8,91 @@ Every technology choice must work on a free tier and must not require GPU comput
 
 - **Next.js 14** (App Router) — main application shell
 - **React 18** — UI layer
-- **One HTML audio element** (`frontend/store/audio.ts`, the AudioEngine) — all playback. Tone.js was planned but never needed and is not installed.
-- **Web Audio API** — low-level audio recording and playback
+- **AudioEngine** (`frontend/store/audio.ts`) — the one place anything plays from. No other component creates an Audio element.
+- **Web Audio API** — low-level recording, level metering, session playback for aligned takes
 - **MediaRecorder API** — in-browser vocal recording
-- **Zustand** — client-side state management for project/session
-- **shadcn/ui** — UI component library
-- **Tailwind CSS** — styling
+- **MediaPipe HandLandmarker** (`@mediapipe/tasks-vision`) — camera gesture input in the Blend room (ConductPanel in `frontend/components/studio/BlendOrgans.tsx`). Runs in the browser; the camera picture never leaves the device
+- **Zustand** — client-side state management (`project.ts`, `session.ts`, `audio.ts`, `song.ts`, `directions.ts`)
+- **Supabase Realtime** — live job updates; the browser subscribes to `postgres_changes` on `async_jobs` and gets instant notifications. Polling is the fallback when Realtime is unavailable
+- **shadcn/ui** — UI component library (button, textarea, choice-menu)
+- **Tailwind CSS** — styling. Dark theme only; `color-scheme: dark` is set unconditionally
 - **TypeScript** — all frontend code is TypeScript
-- Deployed to **Vercel** (free tier)
+- Deployed to **Vercel** (free tier). A Vercel cron at `/api/wake` pings the Render backend every 10 minutes to prevent cold starts
 
 ## Backend
 
-- **Python 3.11+** with **FastAPI** — main API server
-- **Supabase** — PostgreSQL database, user auth (email/password only), file storage
-- **Supabase Storage** — audio file storage (takes, beats, stems, exports, voice memos)
-- Deployed to **Render** (free tier)
+- **Python 3.12** with **FastAPI** — main API server
+- **Supabase** — PostgreSQL database, row level security, user auth (email/password only), file storage
+- **Supabase Storage** — audio file storage. All buckets are private; the backend hands signed URLs to the browser. Buckets: `vocals`, `beats`, `mixes`, `hums`, `voice-memos`, `textures`, `exports`, `job-inputs`
+- Deployed to **Render** (free tier, Docker web service)
 
 ## Audio Processing (Server-Side, CPU Only)
 
-- **Rubber Band Library** (via `pylibrb`, which binds `librubberband` directly — not the CLI) — pitch shifting for vocal tuning and harmony generation. Chosen over librosa's pitch_shift, which is ~100x slower (27s for 3s of audio vs 2.6s for 30s with Rubber Band). The native `librubberband` lib is installed via the Dockerfile.
-- **FFmpeg** — audio encoding, mixing, format conversion, MP3 export
-- **librosa** — audio analysis: pitch detection (`pyin`), tempo detection, energy/RMS. Used for both hum analysis and vocal pitch contours.
-- **FluidSynth** — SoundFont synthesis for the procedural music engine (see instrumental generation section)
-- **soundfile** — audio file I/O
-- Pitch detection uses **librosa `pyin`**, not Basic Pitch. Basic Pitch pulls in TensorFlow (~500MB, neural), which breaks the free-tier memory budget and the "no heavy local model" principle. `pyin` is accurate enough for showing a pitch contour and driving correction, with no heavy dependency.
+- **Rubber Band Library** (via `pylibrb`, which binds `librubberband` directly — not the CLI) — pitch shifting for vocal tuning, correction, harmony generation, and instrument timbre. Installed in the Dockerfile.
+- **FFmpeg** — audio encoding, format conversion, MP3 export, bleed removal via audio-separator (called as a subprocess)
+- **librosa** — `pyin` for pitch detection; beat tracking; RMS; tempo; alignment. Used throughout audio services
+- **FluidSynth** (`libfluidsynth`) + **pyfluidsynth** — SoundFont synthesis for the procedural music engine. The default SoundFont is `MuseScore_General.sf3` (MIT, ~39 MB; fetched at build time by `scripts/fetch_soundfont.sh`)
+- **sfizz** (`sfizz_render` binary, built in the Dockerfile from source) — plays piano, strings, bass, harp, woodwinds and brass from the Versilian Studios VSCO-2 CE sample library (CC0). Falls back to FluidSynth silently if sfizz or samples are unavailable. See `backend/app/services/generation/sampled.py`
+- **soundfile** — audio file I/O (supports WAV and, with the right libsndfile build, MP3)
+- **pedalboard** (Spotify) — effects chain for mixing and mastering; also used for Dragonfly Reverb plugin
+- **numpy** — sample buffer handling throughout
+- **mido** — MIDI file construction (used for the notes export in the Finish room)
+- **pretty_midi** — MIDI analysis (installed; used in selected analysis paths)
+- **WaveSurfer.js** (`wavesurfer.js`) — waveform visualisation in the browser from peaks returned by `GET /song/peaks`
+- Pitch detection uses **librosa `pyin`** as the primary tracker. Basic Pitch (Spotify, Apache 2.0) is installed as a secondary tracker for comparison only (`backend/scripts/pitch_compare.py`); `pyin` is better on vibrato and breathy hums
 
 All audio processing runs on the Render backend. No GPU required — all operations are CPU-based.
 
 ## AI / ML (External APIs, Free Tiers)
 
-- **Groq API** (`openai/gpt-oss-120b`) — conversation layer, plain language to music parameter translation, lyric co-writing, mix instruction interpretation. Note: Groq's model lineup shifts over time; `llama-3.3-70b-versatile` was retired from this account, so Frank uses `openai/gpt-oss-120b`, the strongest JSON-mode-capable chat model currently on the free tier. The model name lives in one place: `backend/app/services/llm/groq_client.py`.
-- **Whisper** (`whisper-large-v3-turbo` via Groq) — speech-to-text for voice memo transcription. Originally planned for Hugging Face, but HF retired the `api-inference.huggingface.co` domain; Groq hosts Whisper directly and is already our provider, so transcription runs through Groq.
-- **Basic Pitch** — NOT used. Decision (Nov 11): hum-to-notes uses librosa `pyin` plus Frank's own note segmentation and cleanup (`services/intake/melody.py`). The founder listened to 3 real hums played back and judged them close and manageable, so the neural option was not needed. Revisit only if real users' hums prove much worse.
+- **Groq API** (`openai/gpt-oss-120b`) — primary conversation model. JSON mode, temperature 0.7 by default. The model name lives in one place: `backend/app/services/llm/groq_client.py`
+- **Gemini** (`gemini-flash-latest` via Google AI) — fallback when Groq fails. Never called for requests from the EEA, Switzerland or the UK (`backend/app/services/region.py`; region is sent in `X-Frank-Region` header by the frontend)
+- **Whisper** (`whisper-large-v3-turbo` via Groq) — speech-to-text for voice memos and word timing extraction
+- Two **Hugging Face ZeroGPU Spaces** (free tier; every call has a plain-words fallback when the Space is asleep or out of GPU time):
+  - **frank-ears** (`spaces/frank-ears/`) — LAION CLAP embeddings, Essentia Discogs-EffNet style labels, MTG-Jamendo mood labels, Meta Audiobox Aesthetics, All-In-One structure detection, madmom chords, PESTO pitch, BS-RoFormer voice/music separation, Matchering, DeepFilterNet noise removal, GoEmotions text emotions
+  - **frank-hands** (`spaces/frank-hands/`) — Anticipatory Music Transformer (notes around a melody), Kokoro TTS (Frank's reading voice), DDSP timbre (hum as violin/flute/etc.), DiffSinger guide voice, Stable Audio Open atmosphere
+- **Basic Pitch** is installed in `frank-ears` for ONNX-based pitch; not the primary pitch tracker
 
 ### Instrumental generation: Frank's own procedural engine (not MusicGen)
 
-MusicGen was the original plan, but during Spec 03 we confirmed there is **no free hosted path** to it anymore: Hugging Face retired the inference-API domain and `hf-inference` no longer serves MusicGen; Replicate requires paid credit (402 Insufficient credit). Self-hosting a 3B-parameter model needs a GPU and gigabytes of RAM — impossible on Render's free tier.
+There is no free hosted path to MusicGen. Frank generates instrumentals with its own procedural engine:
 
-So Frank generates instrumentals with its **own procedural music engine**, which turns out to fit the product vision better than MusicGen ever did:
+- **Music theory in code** (`theory.py`) → chord progressions, scale notes, progressions chosen by mood
+- **Composer** (`composer.py`) → builds MIDI-like note events per instrument part per section
+- **Lead melody** (`lead.py`) → when a confirmed hum exists, it becomes the chorus melody note-for-note, and chords are chosen to fit it
+- **Renderer** (`renderer.py`) → plays parts through FluidSynth + SoundFont; sfizz plays melodic instruments when available
+- **Grooves** (`grooves.py`, `styles/grooves.json`) → real drummers' timing from the Groove MIDI dataset (CC BY 4.0)
+- **Beat storage** → one mixed MP3 file per section (intro, verse, chorus, bridge, outro) at 192 kbps, plus the assembled full render. The layer list lives in `beat_versions.params`, not as separate stem files
+- **Fully controllable** → because composition is explicit, plain-language edits ("fuller verse", "bass quieter in the bridge") change specific parameters and re-render only the affected section
 
-- **Music theory in code** → chord progressions, basslines, melodies, and drum patterns are derived explicitly from the musical fingerprint (key, mode, tempo, energy, density).
-- **MIDI → audio via FluidSynth + SoundFont** → real recorded instrument samples (SF2 SoundFonts), rendered on CPU. A piano sounds like a piano.
-- **Fully controllable** → because every element is an explicit musical decision, "the bass feels too busy" is a real change to the bass pattern, not a re-roll of a black box. This is the two-way production Frank promises, and the opposite of one-shot generation.
-- **Free, CPU-only, no rate limits, never sleeps** → runs anywhere, including Render free tier.
-
-Engine stack:
-- **FluidSynth** (`libfluidsynth`, system package) + **pyfluidsynth** — SoundFont-based audio synthesis
-- **SoundFont (SF2)** — instrument samples. A GM SoundFont (e.g. the free FluidR3_GM or GeneralUser GS) is bundled/downloaded at build time and committed-by-reference, not stored in the repo.
-- **mido / MIDIUtil** — MIDI construction in Python
-- **numpy** — sample buffer handling
-- The engine lives in `backend/app/services/generation/` and is used by both the Feel Lab (short textures) and the Beat Room (full instrumentals).
-
-Note: a neural model like MusicGen could be added later as an optional "richer texture" enhancement via a self-hosted Space, but the procedural engine is Frank's reliable core.
+Mined datasets committed as small JSON (never the source files themselves): Groove MIDI (grooves), Chordonomicon/Lakh MIDI (chord tables, arrangement statistics), Song Describer (feeling words).
 
 ## Key Architectural Principles
 
-1. **The frontend never processes audio** — all DSP happens server-side. The browser records and plays back only.
-2. **Every audio operation is versioned** — nothing is ever destructively overwritten.
-3. **The LLM never outputs audio** — it outputs structured JSON parameters that the audio pipeline executes. The LLM interprets; the pipeline creates.
+1. **The frontend never processes audio** — all DSP happens server-side. The browser records, plays back, and runs MediaPipe gesture detection only.
+2. **Every audio operation is versioned** — nothing is ever destructively overwritten. The `song_facet_versions` table keeps every change with its parent.
+3. **The LLM never outputs audio** — it outputs plain language and structured parameters that the audio pipeline and `services/team/plain.py` act on.
 4. **Free tier first** — if a component requires paid access, find the open-source or free-tier equivalent before considering paid options.
 5. **No local model inference** — no Ollama, no local Whisper, no local anything that requires meaningful RAM or CPU on the developer machine.
+6. **If a Space or outside service is unavailable, Frank carries on** — every call to a Space or external service goes through `services/remote/spaces.py`, which raises `RemoteUnavailable`; every caller has a CPU or plain-words fallback.
 
 ## API Communication
 
-- Frontend to Backend: REST (JSON) over HTTPS
-- Audio files: multipart form upload to backend, stored in Supabase Storage, URLs returned
-- Long-running jobs (beat generation, mastering): async task queue with polling or websocket status updates
+- Frontend to Backend: REST (JSON) over HTTPS. Every request includes `X-Frank-Region` (from `x-vercel-ip-country`) so the backend can apply the Gemini region rule
+- Audio files: multipart form upload to backend, stored in Supabase Storage as signed URLs returned to the browser
+- Long-running jobs: async task queue; frontend uses Supabase Realtime for instant updates and falls back to polling `/jobs/{job_id}/status`; jobs stranded at startup are swept by the lifespan handler; jobs older than 10 minutes are marked failed on the next poll
 - LLM calls: always made from the backend, never directly from the frontend (keys never exposed to client)
 
 ## Environment Variables
 
 All secrets live in environment variables, never in code:
+
 - `GROQ_API_KEY`
-- `HF_TOKEN` (calls Frank's own Hugging Face Spaces)
 - `GEMINI_API_KEY`
-- `FREESOUND_API_KEY`, `JAMENDO_CLIENT_ID`, `EXA_API_KEY`, `FIRECRAWL_API_KEY` (optional; each feature says plainly when its key is missing)
+- `HF_TOKEN` (calls Frank's own Hugging Face Spaces)
 - `SUPABASE_URL`
-- `SUPABASE_ANON_KEY`
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `NEXT_PUBLIC_SUPABASE_URL`
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
 - `NEXT_PUBLIC_API_URL`
+- `FREESOUND_API_KEY`, `JAMENDO_CLIENT_ID`, `EXA_API_KEY`, `FIRECRAWL_API_KEY` (optional; each feature says plainly when its key is missing; `services/budget.py` tracks monthly allowances for Exa and Firecrawl)

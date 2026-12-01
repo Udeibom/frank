@@ -2,7 +2,7 @@
 
 ## What Frank Is
 
-Frank is a web-based music production platform for people who have music inside them but no music knowledge, no instruments, and no money for a producer. It is not a music generator. It is not a DAW. It is a collaborative production environment where the user and the system work together, iteratively, until the song in the user's head is a real, finished song.
+Frank is a web-based music production studio for people who have music inside them but no music knowledge, no instruments, and no money for a producer. It is not a music generator. It is not a DAW. It is a collaborative production environment where the user and the system work together, iteratively, until the song in the user's head is a real, finished song.
 
 The name is short for Frankenstein — stitched together from many powerful technologies, but feeling like one living thing to the user.
 
@@ -10,7 +10,7 @@ The name is short for Frankenstein — stitched together from many powerful tech
 
 ## The Studio, in plain words
 
-The six rooms are called **Words, Feeling, Music, Voice, Blend, Finish**. They are different working views of one song, not six applications. A persistent Song Strip shows the song, its four materials (words, feeling, music, voice) and where it is; Frank is a margin of plain notes and visible, reversible changes beside whichever room the user is in. See `design-and-ui.md`.
+The seven rooms are called **Words, Feeling, Music, Voice, Blend, Finish, Yours**. They are different working views of one song, not seven applications. A persistent Song Strip shows the song, its four materials (words, feeling, music, voice) and where it is; Frank is a margin of plain notes and visible, reversible changes beside whichever room the user is in. See `design-and-ui.md`.
 
 ## The Core Principle
 
@@ -29,24 +29,23 @@ The primary user:
 
 Frank does not teach music. Frank does not require music knowledge. Frank treats the user as an artist — because they are one.
 
-## The Two Production Paths
+## How a Song Starts
 
-Both paths are first-class. Neither is a simplified version of the other.
+There is no single "Voice First" or "Beat First" path. The person can start with anything:
 
-**Path A — Voice First**
-The user starts with lyrics, a melody they can hum or sing, a feeling.
-`Idea → Lyrics → Feel Discovery → Vocal Recording → Beat Built Around Vocal → Mix → Export`
+- Type how the song should feel, or write the first words
+- Hum a melody or tap a rhythm
+- Speak a description ("a song about leaving and not looking back")
+- Record themselves singing or humming
+- Share a photo that shows the feeling
+- Start from right now (their time of day and weather)
 
-**Path B — Beat First**
-The user starts with a rhythm, a groove, a vibe.
-`Feel Discovery → Beat Construction → Lyrics → Vocal Recording → Mix → Export`
-
-Both paths are non-linear. The user can move between layers at any time. The song is always live.
+Frank works out what it got and keeps going from there. All rooms are always reachable; nothing is locked.
 
 ## What Frank Is Not
 
 - Not a music generator (no "generate song" button that produces a finished track)
-- Not a DAW (no visible faders, no bars-and-beats grid, no technical terms). The Song Strip is not a DAW timeline: it shows named sections and minutes:seconds, so the user always sees their song's shape
+- Not a DAW (no visible faders, no bars-and-beats grid, no technical terms). The Song Strip shows named sections and minutes:seconds, not a DAW timeline
 - Not a karaoke machine
 - Not a tool that does one thing and calls it done
 - Not something that sounds AI-generated

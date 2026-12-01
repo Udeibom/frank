@@ -6,56 +6,33 @@ fileMatchPattern: ["backend/app/db/**/*.py", "backend/db/migrations/**", "backen
 
 ## What a Project Is
 
-A project in Frank represents one song. It has a name, a state for each of the six layers, a full version history, and a collection of audio files.
+A project in Frank represents one song. It has a name, a live song record, a full version history, and a collection of audio files. One user can have multiple projects. Projects are never deleted — they can be archived.
 
-One user can have multiple projects. Projects are never deleted — they can be archived.
+## The Song Record
 
-## Project State Schema (simplified)
+The core of every project is the song record, backed by the `song_facet_versions` table (migration 003). It holds the song as six facets — `intent`, `feeling`, `melody`, `structure`, `references`, `identity_brief` — each with an append-only version history. Every change stores its parent version id, the operation name, and the author (which specialist role made it).
 
-```
-project
-  id
-  user_id
-  title
-  created_at
-  updated_at
-  status: draft | in_progress | exported
+The `song_facet_active` table tracks which version of each facet is currently live, without duplicating data.
 
-  layers:
-    idea:
-      lyrics_versions: [{ id, content, created_at, label }]
-      active_lyrics_id
+The frontend reads the song record via `store/song.ts` (Zustand) and `lib/api/song.ts`.
 
-    feel:
-      fingerprint: { ...musical fingerprint JSON }
-      conversation_history: [...]
-      texture_samples: [{ id, audio_url, approved: bool }]
+## Room State (Legacy Active Pointers)
 
-    beat:
-      stems: [{ id, type, section, audio_url, version_of }]
-      arrangement: { sections: [...], stem_assignments: {...} }
-      beat_versions: [{ id, render_url, created_at, label }]
-      active_beat_version_id
+The original six rooms still use `project_active_state` for their own active pointers:
 
-    voice:
-      takes: [{ id, audio_url, created_at, label, pitch_data, processed_url }]
-      comp: { id, audio_url, segments: [...] }
-      active_vocal_id
+- `active_lyrics_id` → Words room
+- `active_fingerprint_id` → Feeling room
+- `active_beat_version_id` → Music room
+- `active_vocal_id`, `active_comp_id` → Voice room
+- `active_mix_id` → Blend room
 
-    mix:
-      mix_versions: [{ id, render_url, params, created_at, label }]
-      active_mix_id
-      mix_params: { stem_levels: {...}, effects: {...} }
-
-    export:
-      exports: [{ id, audio_url, format, quality, created_at }]
-```
+These coexist with the song record. New features that fit the song-record model use it; older room features keep their own pointers.
 
 ## Version History Rules
 
-1. Every significant action creates a version record — not a full copy of the project, a record of what changed
+1. Every significant action creates a new version record — not a full copy of the song, a record of what changed
 2. Audio files are never deleted from storage when superseded — only dereferenced
-3. The user can label any version: "before I changed the chorus," "original take"
+3. The user can label any version and restore from it
 4. Branching: the user can fork from any prior version to explore a different direction, keeping both
 5. Auto-save happens after every action that changes state — there is no manual save
 
@@ -65,27 +42,20 @@ Each layer has an "active" pointer. The active version is what plays when the us
 
 ## Project Dashboard
 
-The user sees all their projects on the home page. Each project shows:
-- Title
-- Last worked on
-- A miniature **Song Strip**: the song's sections with a lane each for words, feeling, music and voice, lit where that material is in use (the same drawing as the strip inside the studio)
-- A play button to hear the current mix/latest audio, playing through the shared AudioEngine
-- The phase in plain words ("Adding things" or "Polishing")
+The user sees all their projects at `/songs`. Each project shows its title, last-worked-on date, and which rooms have content. Clicking a project navigates to its Words room.
 
 ## Naming
 
-Project titles are auto-suggested from the first line of the lyrics, or from the feel description if no lyrics exist yet. The user can rename at any time.
+Project titles are auto-suggested from the first meaningful line of the words once the song is titled "Untitled Song" (the idea page offers it as a FrankNote). The user can rename at any time.
 
-Takes are auto-named by timestamp. The user can rename them.
-
-Beat versions are auto-named: "Beat v1," "Beat v2," etc. User can rename.
+Takes are named "Take" by default; the user can rename them. Beat versions are named "Beat v1", "Beat v2", etc.
 
 ## Data That Must Never Be Lost
 
 - Every lyric version ever written
-- Every vocal take ever recorded
+- Every vocal take ever recorded (original WAV)
 - Every beat version ever generated
-- The original unprocessed version of every vocal take
-- The musical fingerprint at every point in time
+- Every direction (Feel Lab texture) ever approved or set aside
+- The identity brief at every point in time
 
 If in doubt, keep it. Storage is cheap. Lost creative work is devastating.

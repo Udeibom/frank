@@ -10,10 +10,10 @@ The Beat Room builds and shapes an instrumental from the musical fingerprint usi
 Entry ─▶ fingerprint present? ─ yes ─▶ "Build the beat"
                                 └ no ──▶ abbreviated feel discovery ─▶ simplified fingerprint saved
 "Build" ─▶ POST /beat/generate ─▶ async job
-     composer: fingerprint → MIDI per section (intro/verse/chorus/bridge/outro)
-     renderer: MIDI → FluidSynth + SoundFont → per-stem audio
-     assemble: FFmpeg overlay stems → beat render (MP3)
-     persist: beat_versions + beat_stems, active_beat_version_id
+     composer: fingerprint → note events per section (intro/verse/chorus/bridge/outro)
+     renderer: note events → FluidSynth + SoundFont (or sfizz + VSCO-2 for melodic instruments) → per-section mixed audio
+     assemble: concatenate sections → beat render (MP3)
+     persist: beat_versions (render_url + params with section list + layer list), beat_stems (stem_type="section"), active_beat_version_id
 Conversation ─▶ POST /beat/conversation ─▶ llm ─▶ actions
      regenerate_section | add_stem | mute_stem | reorder_sections
      | generate_full_beat | restore_version | set_section_label
@@ -31,14 +31,14 @@ Conversation ─▶ POST /beat/conversation ─▶ llm ─▶ actions
 - `routers/beat.py` — generate, generate-section, add-stem, conversation, versions, active, section PATCH.
 - `services/generation/theory.py` — key/mode → chord progression, scales, intervals.
 - `services/generation/composer.py` — builds MIDI per section (chords, bass, melody/pad, drums) from the fingerprint.
-- `services/generation/renderer.py` — MIDI → audio via a shared FluidSynth `SynthSession` + SoundFont; renders section-by-section, accumulating and releasing to stay within memory.
-- `services/audio/mixing.py` — FFmpeg overlay to assemble stems.
+- `services/generation/renderer.py` — note events → stereo audio via FluidSynth (`SynthSession` with dynamic sample loading, block-aligned rendering) or sfizz for melodic instruments; sections mixed in-memory, one at a time, and released before the next.
+- `services/audio/mixing.py` — numpy/pedalboard layer combination (not FFmpeg overlay); FFmpeg is used only for the final MP3 encoding step.
 - `db/beat.py` — version/stem records, active pointer.
 
 ## Data Models
 
-- `beat_versions` (project_id, render_url, label, params JSONB).
-- `beat_stems` (project_id, beat_version_id, stem_type, section, audio_url, version_of).
+- `beat_versions` (project_id, render_url, label, params JSONB). `params` includes the arrangement (sections with bars, energy, density, layers) and the fingerprint.
+- `beat_stems` (project_id, beat_version_id, stem_type, section, audio_url) — stem_type is "section" for the per-section mixed file. Individual per-instrument stems are not stored.
 - `project_active_state.active_beat_version_id`.
 
 Design decisions:

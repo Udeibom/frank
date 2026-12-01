@@ -22,7 +22,7 @@ The Export Room is the finish line. The user listens to the final mix one more t
 #### Acceptance Criteria
 
 1. THE SYSTEM SHALL offer a single "Make it radio ready" action.
-2. WHEN mastering is requested THEN the system SHALL apply a mastering chain server-side (multiband compression, limiting, loudness normalization to -14 LUFS) as an async job.
+2. WHEN mastering is requested THEN the system SHALL apply a mastering chain server-side (single-band compression, limiting, loudness normalization to -14 LUFS) as an async job.
 3. WHEN mastering completes THEN the system SHALL auto-play the result and allow comparison with the un-mastered mix.
 4. THE SYSTEM SHALL keep mastering non-destructive and preserve the un-mastered mix.
 5. WHEN the user prefers the original THEN the system SHALL return to the un-mastered version in one click.
@@ -66,5 +66,5 @@ The Export Room is the finish line. The user listens to the final mix one more t
 
 #### Acceptance Criteria
 
-1. WHEN mastering runs THEN the system SHALL take the mix WAV, apply a pedalboard chain (multiband compressor, limiter, loudness normalization to -14 LUFS), and output MP3 at 320 kbps via FFmpeg.
+1. WHEN mastering runs THEN the system SHALL take the mix WAV, apply a pedalboard chain (LowShelf 120 Hz +1 dB, HighShelf 8 kHz +1.5 dB, single-band Compressor −16 dB 2:1, Gain +2 dB, BrickwallLimiter ceiling −1 dB), write a 24-bit WAV, then run FFmpeg loudnorm (I=−14, TP=−1, LRA=11) and encode to 320 kbps MP3. Silent audio skips loudnorm.
 2. THE SYSTEM SHALL store the result under `exports/` in a private bucket.

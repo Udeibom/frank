@@ -28,7 +28,7 @@ Preview-with-vocal ─▶ run_vocal_preview_job ─▶ throwaway URL (no version
 
 ### Backend
 - `routers/mix.py` — render, versions, active, conversation.
-- `services/audio/mixing.py` — `render_mix` (gain, pedalboard effects, FFmpeg overlay, memory-frugal accumulation, per-section windowing), `analyze_mix`, `run_vocal_preview_job`.
+- `services/audio/mixing.py` — `render_mix` (gain, pedalboard effects, numpy layer accumulation with memory-frugal release, per-section beat windowing), `analyze_mix`. FFmpeg is used only for the final MP3 encoding step, not for overlay.
 - `services/llm/prompts.py` — Mix Room system prompt.
 - `db/mix.py` — mix version records and active pointer.
 

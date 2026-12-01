@@ -4,7 +4,7 @@
 
 The Beat Room is where the instrumental comes to life. It starts from the musical fingerprint built in the Feel Lab, builds an initial beat, then lets the user shape it — section by section, layer by layer — entirely through listening and conversation. No faders, no technical controls: "the verse feels too empty" and the system responds. It also supports building a beat from scratch without a Feel Lab fingerprint (the Beat-First path). This spec traces to `audio-architecture.md` (procedural engine, stems, versioning), `conversation-layer.md` (Beat Room behavior), and `project-layer.md`.
 
-Generation note: beats are built by Frank's own procedural engine — music theory → MIDI → FluidSynth + SoundFont render per stem — not MusicGen. Because every element is an explicit musical decision, adjusting one stem or section is a precise, controllable operation rather than a black-box re-roll. See `tech.md` and `audio-architecture.md`.
+Generation note: beats are built by Frank's own procedural engine — music theory → MIDI → FluidSynth + SoundFont (or sfizz + VSCO-2 CE for melodic instruments) — not MusicGen. Because every element is an explicit musical decision, adjusting one layer or section is a precise, controllable operation. The engine stores **one mixed file per section** (not per individual instrument stem), keeping uploads bounded at ~8 files rather than ~30. The layer list lives in `beat_versions.params`.
 
 ## Requirements
 
@@ -27,8 +27,8 @@ Generation note: beats are built by Frank's own procedural engine — music theo
 
 1. WHEN generation is triggered THEN the system SHALL build a full-length instrumental arranged into sections (Intro, Verse, Chorus, Bridge/Hook, Outro).
 2. THE SYSTEM SHALL know section boundaries by construction (the engine builds them), requiring no onset-detection guesswork.
-3. THE SYSTEM SHALL render each instrument part (drums, bass, keys/melody, pads/atmosphere) as its own stem.
-4. THE SYSTEM SHALL assemble a full beat render from the stems and store it as a `beat_versions` record with stems in `beat_stems`.
+3. THE SYSTEM SHALL track which layers (drums, bass, keys/melody, pads/atmosphere) are active in each section.
+4. THE SYSTEM SHALL store one mixed MP3 file per section plus an assembled full render as a `beat_versions` record. The layer list lives in `beat_versions.params`. Individual per-instrument stem files are not stored.
 5. THE SYSTEM SHALL play the beat in the room with a waveform, a play button, and sections labeled along a timeline.
 
 ### Requirement 3 — Section Timeline

@@ -2,7 +2,7 @@
 
 ## Introduction
 
-Six of Frank's seven storage buckets are public, so anyone holding an audio URL can play a user's takes, beats and mixes without an account. The URLs are unguessable but they are not secret: they sit in browser history, network logs and anything the user shares. This spec makes every bucket private and gives audio out only as short-lived signed links, in responses to the signed-in owner. It builds on the `auth` spec.
+Six of Frank's seven storage buckets were public when this spec was written. There are now **eight** private buckets: `voice-memos`, `textures`, `hums`, `beats`, `vocals`, `mixes`, `exports`, `job-inputs`.
 
 ## Requirements
 
@@ -23,7 +23,7 @@ Six of Frank's seven storage buckets are public, so anyone holding an audio URL 
 
 1. WHEN an API response to a signed-in owner contains a storage URL THEN the system SHALL replace it with a signed URL that expires.
 2. THE SYSTEM SHALL replace only values that are entirely a storage URL, and SHALL leave every other string, number, and the shape of the JSON unchanged.
-3. THE SYSTEM SHALL apply this to every JSON response from one place, so a new endpoint cannot forget it.
+3. THE SYSTEM SHALL apply this to every JSON response from one place, so a new endpoint cannot forget it. The middleware also applies it to job result payloads via the signed-URL ASGI middleware.
 4. THE SYSTEM SHALL sign URLs in job results the same way as in direct responses.
 5. IF signing fails THEN the system SHALL return the original response rather than an error.
 

@@ -9,7 +9,7 @@ The Export Room is the simplest room: final listen, optional mastering, one down
 ```
 Entry ─▶ load active mix ─▶ play (warm greeting)
 Master ─▶ POST /export(mix_version_id, apply_mastering=true) ─▶ job
-   mastering.master: mix WAV → pedalboard(multiband comp, limiter, loudnorm -14 LUFS) → WAV → 320k MP3
+   mastering.master: mix WAV → pedalboard(LowShelf, HighShelf, single-band Compressor, Gain, BrickwallLimiter) → 24-bit WAV → loudnorm → 320k MP3. Silent audio skips loudnorm (FFmpeg aborts on silence; found by a property test).
    store exports/ (private) ; export row (mix_version_id, mastered=true, storage_path)
 Download ─▶ dedup by (mix_version_id + mastered)
    exists? reuse : render full ─▶ GET /exports/{id}/download ─▶ signed URL

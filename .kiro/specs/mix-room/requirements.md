@@ -89,7 +89,7 @@ The Mix Room is where everything comes together — the vocal, the beat, and any
 
 #### Acceptance Criteria
 
-1. THE SYSTEM SHALL render via FFmpeg overlay of vocal, harmony, and beat with gains and pedalboard effects from `mix_params`.
+1. THE SYSTEM SHALL render via numpy/pedalboard layer combination of vocal, harmony, and beat with gains and effects from `mix_params`. FFmpeg is used only for the final MP3 encoding step.
 2. THE SYSTEM SHALL accumulate each layer into the mix and release the source buffer before loading the next, to stay within the free-tier memory budget.
 3. WHEN analyzing a mix THEN the system SHALL translate findings (frequency balance, dynamics, vocal prominence) into plain language and SHALL NOT surface raw numbers to the user.
 

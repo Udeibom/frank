@@ -6,34 +6,24 @@ fileMatchPattern: ["frontend/middleware.ts", "frontend/lib/supabase/**", "fronte
 
 ## Approach
 
-Frank uses Supabase Auth with email and password. That is the only authentication method for this version.
+Frank uses Supabase Auth with email and password. That is the only authentication method. Email verification is disabled (the person can use the app immediately after signing up).
 
-No OAuth, no magic links, no phone auth, no social login.
+## Implementation
 
-## When to Implement
+- Supabase Auth handles the session, JWT, and token refresh via `@supabase/ssr`
+- Next.js middleware (`frontend/middleware.ts`) protects all routes except `PUBLIC_PATHS = ["/", "/login", "/signup"]`. There is no `/studio` path segment; the studio lives at `/(studio)/[projectId]/...`
+- After login, the user is redirected to their destination or to `/songs`
+- The backend validates the Supabase JWT on every request via `backend/app/auth.py#get_current_user_id` (validates against `{SUPABASE_URL}/auth/v1/user`, cached 60 s, uses the service role key)
+- Project ownership is enforced via `require_project_access`, mounted once on every `/projects/{id}/...` router so a new route cannot forget it. A missing or foreign project returns 404 (not 403) so IDs are not confirmed
 
-Authentication is implemented **last**, after all production features (Idea Room, Feel Lab, Beat Room, Voice Room, Mix Room, Export Room) are working.
+## Token Refresh
 
-During development, all routes are accessible without auth. A hardcoded dev user ID is used in local development.
+The Supabase browser client refreshes the access token automatically. The middleware also refreshes on every navigation (the `setAll` cookie handler in `lib/supabase/middleware.ts`). If a session expires and the refresh token is valid, the next action transparently gets a new token. If refresh fails, the user is sent to `/login?next=<where-they-were>`.
 
-## Why Last
+## A development bypass
 
-Authentication is infrastructure, not product. The judges are evaluating Frank on what it does for the user musically, not on how securely it gates access. Building auth first is a common trap that consumes time without delivering user value.
+`AUTH_REQUIRED=false` in the backend environment disables token validation, but only when `ENVIRONMENT=development`. This flag is ignored in any other environment. It is for local development only and must not reach production.
 
-## Implementation (When the Time Comes)
+## Row Level Security
 
-- Supabase Auth handles the session, JWT, and token refresh
-- Next.js middleware protects `/studio` routes — redirect to `/login` if no session
-- The backend validates the Supabase JWT on every request using the Supabase service role key
-- User ID from the JWT is used for all database queries — users can only access their own projects
-
-## Pages Needed (Built Last)
-
-- `/login` — email + password form
-- `/signup` — email + password + confirm password
-- No email verification for MVP (too much friction)
-- No password reset for MVP (can add if time allows)
-
-## Dev Bypass
-
-In local development (`NODE_ENV=development`), a middleware bypass allows accessing studio routes without a session. This must be removed before production deployment.
+All 13+ Supabase tables have RLS enabled with no policies, so the anon key reads nothing. All backend data access uses the service role, which bypasses RLS. See migration 002.

@@ -1,51 +1,38 @@
 ---
 inclusion: fileMatch
-fileMatchPattern: ["frontend/app/**/feel/**", "frontend/components/feel/**", "backend/app/routers/feel.py", "backend/app/services/generation/texture.py", "backend/app/services/intake/**/*.py"]
+fileMatchPattern: ["frontend/app/**/feel/**", "frontend/components/feel/**", "frontend/components/studio/DirectionCard*", "frontend/store/directions*", "backend/app/routers/feel.py", "backend/app/services/generation/texture.py", "backend/app/services/intake/**/*.py"]
 ---
-# Frank — Feel Lab
+# Frank — Feel Lab (the Feeling room)
 
 ## Purpose
 
-The Feel Lab is where a song finds its emotional and musical identity. It is the most technically invisible layer and the most important one for non-musicians.
+The Feel Lab is where a song finds its emotional and musical identity. The user never sees tempo numbers, key names, or genre labels. They react to sound, describe feelings, and the system translates.
 
-The user never sees tempo numbers, key names, or genre labels unless they ask. They react to sound, describe feelings, and the system translates.
+## The Stage: a listening bench
 
-## The Two Input Modes
+The stage is a **listening bench**: every direction Frank has played is a card the person can hear and switch between in time. Cards that belong together play in time — starting another card switches to it at the same position, so two never play over each other.
 
-### Mode 1: Texture Listening
-The system plays short musical textures (~10 seconds each). The user reacts. The system adjusts and plays another. This continues until the user says "yes, that direction."
+- Each direction card has a name in plain words, one line about how it sounds, a waveform, a play control, and **This is it / Not this**
+- Frank's current question is a FrankNote on the stage with its answers as buttons. The stage never says "look at the panel"
+- **Hum a tune** (`HumIntake`) and **Tap a rhythm** (`RhythmIntake`) are first-class controls on the stage, not buttons above the chat input
+- Earlier directions are kept on a shelf below the bench. The kept direction is pinned and shown in the Song Strip's feeling lane. Directions tried but not kept show as outlined.
+- While a direction is being made, a ghost card with a progress sweep appears on the bench; the person can keep talking
+- Empty state: ghost cards and one sentence, plus the hum and tap controls. Failed state: the ghost card becomes "That one didn't come out. Try again" with a button, in place.
 
-A texture is not a beat or a full arrangement. It is a mood rendered as sound — sparse, atmospheric, just enough to feel a direction without committing to one.
+## Inputs
 
-### Mode 2: Humming
-The user can hum a melody, a rhythm, or a vibe directly into the Feel Lab. The system:
-1. Records the hum
-2. Detects its approximate pitch contour and tempo using librosa (`pyin`, beat tracking, RMS)
-3. Responds: "I hear something [description in plain language] — let me find some directions that feel like that"
-4. Uses the hum's detected properties to seed the fingerprint and generate matching textures
+### Conversation
+The user describes the feeling. Frank asks sensory questions in emotional language, never musical terms. Good questions: "Does it feel more like a late-night drive alone or a crowded room?", "Is the energy building, or is it sitting in one place?". Never: "What tempo?", "What key?", "What genre?"
 
-The hum is stored as part of the project. It can be referenced by the Beat Room.
+### Hum a tune
+The person hums into the mic. `services/intake/melody.py` and `services/intake/pitch_track.py` extract pitch and rhythm. If the hum becomes the confirmed melody (via `POST /intake/melody/{id}/confirm`), it drives chord choices in the Music room.
 
-Both modes can be used in the same session — the user might hum first and then listen to textures to narrow further.
-
-## The Conversation
-
-The Feel Lab conversation uses emotional and sensory language, never musical terms:
-
-Good questions the system asks:
-- "Does it feel more like a late-night drive alone or a crowded room where you're the only one standing still?"
-- "Is the energy building toward something, or is it sitting in one place?"
-- "Close your eyes and imagine the song playing. Are you inside or outside? Moving or still?"
-- "The last texture — was it too much, or did it just need to go in a different direction?"
-
-The system never asks:
-- "What tempo do you want?"
-- "What key are you thinking?"
-- "What genre is this?"
+### Tap a rhythm
+The person taps on the screen. `services/intake/rhythm.py` finds the tempo. It is merged into the fingerprint and offered as a texture direction.
 
 ## The Musical Fingerprint
 
-The output of the Feel Lab is a structured JSON object — the musical fingerprint. It is never shown to the user. It lives in the project and feeds everything downstream.
+The musical fingerprint is a JSON object built progressively through the conversation. It is never shown to the user. It lives in the song record (the `feeling` facet) and feeds the Music room.
 
 ```json
 {
@@ -58,41 +45,16 @@ The output of the Feel Lab is a structured JSON object — the musical fingerpri
   "brightness": 0.3,
   "warmth": 0.7,
   "genre_proximity": ["soul", "r&b", "lo-fi"],
-  "instrumentation_hints": ["piano", "soft drums", "bass"],
-  "reference_texture_id": "uuid",
-  "hum_reference_file": "optional-uuid"
+  "instrumentation_hints": ["piano", "soft drums", "bass"]
 }
 ```
 
-The LLM builds this object progressively through the conversation. It is not generated all at once — it fills in as the conversation progresses. The fingerprint is considered "ready" when the user approves a direction.
-
-## Revisiting the Feel Lab
-
-The Feel Lab can be revisited at any point during production. When a user returns:
-- The previous fingerprint and conversation are loaded
-- The system shows what was established: "Last time we landed on something warm and slow — like a quiet late-night feeling"
-- The user can confirm and continue, or start fresh
-- If the fingerprint changes significantly, the Beat Room is notified and can offer to adapt the beat
-
 ## Texture Generation
 
-Textures are generated by the backend's procedural engine (FluidSynth + SoundFont; see tech.md) from the evolving fingerprint. Each texture is:
-- 8–12 seconds long
-- Atmospheric, not full-arrangement
-- Stored with a UUID in Supabase Storage
-- Cached — if the same fingerprint parameters produce the same texture, the cached version is reused
+Textures are generated by the procedural engine from the fingerprint (FluidSynth + SoundFont; sparse keys + pad + drums if energy is high enough). Each texture is atmospheric, 8–12 seconds at the fingerprint tempo, stored as WAV in the `textures` bucket. The cache key is a 16-hex-char hash of the five fields that affect sound (key, tempo, tempo_feel, energy, density); identical parameters reuse the existing texture.
 
-Generation takes 10–30 seconds. The UI shows "Finding a sound..." and allows the user to continue the conversation while waiting.
+Generation takes 10–30 seconds. The ghost card shows progress. The person can keep talking.
 
-## The Feeling room's stage: the listening bench
+## Revisiting
 
-In the interface this room is called **Feeling**. Listening is its purpose, so the audio is the main object on the stage, never a small player inside the conversation.
-
-- Directions are **playable cards on a bench**, side by side. Each card has a name in plain words ("Last bus home"), one line about how it sounds, a waveform, a play control, and **This is it / Not this**.
-- The cards behave like **cells that stay in time with each other**: starting another card switches to it at the same position and in time. Two never play over each other.
-- Frank's current question is a **Frank note on the stage** with its answers as buttons ("More like the second", "None of these"). The stage never tells the user to look at the conversation panel.
-- **Hum a tune** and **Tap a rhythm** are first-class controls on the stage, not buttons above the chat input.
-- Earlier directions are kept on a shelf below the bench; the kept direction is pinned and shown in the Song Strip's feeling lane. Directions tried but not kept show as outlined in the lane.
-- A direction's one-line description is plain words made from what Frank knew when he made it ("Slow, warm, with piano"), never his full reply. When directions are changed from one another ("the second one, but with less going on"), show which one it is **based on** once that link is stored (it is not yet).
-- While a direction is being made, a ghost card with a progress sweep appears on the bench, and the user can keep talking.
-- Empty state: three ghost cards and one sentence, plus the hum and tap controls. Failed state: the ghost card becomes "That one didn't come out. Try again", with a button, in place.
+When the person returns to the Feeling room, the previous fingerprint and conversation are loaded. The last kept direction is shown, and Frank greets them with a plain-language description of what was settled. The person can confirm and continue, or start in a new direction (the old one is preserved on the shelf).
