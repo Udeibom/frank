@@ -28,6 +28,9 @@ import {
   previewWithVocal,
   describeLead,
   applyBeatOperations,
+  beatErrorDetail,
+  beatJobFailureMessage,
+  findBeatVersion,
   type BeatOperation,
   type BeatVersion,
   type BeatSection,
@@ -38,7 +41,16 @@ import { pollJob } from "@/lib/api/jobs"
 import { useProjectStore } from "@/store/project"
 import { useSongStore } from "@/store/song"
 import { formatTime, useAudio, usePlayback } from "@/store/audio"
-import { addBeatEdit, beatEditWhere, beatOps, isBeatApplyRequest, type StagedBeatEdit } from "@/lib/beatEdits"
+import {
+  addBeatEdit,
+  beatEditWhere,
+  beatOps,
+  canRestoreStagedEdits,
+  isBeatApplyRequest,
+  validateBeatOperations,
+  type BeatWhere,
+  type StagedBeatEdit,
+} from "@/lib/beatEdits"
 import { previewSections, type PreviewSection } from "@/lib/songShape"
 import type { MusicalFingerprint } from "@/types/project"
 import type { ConversationMessage, ConversationAction, VersionCandidate } from "@/types/api"
@@ -46,8 +58,10 @@ import type { ConversationMessage, ConversationAction, VersionCandidate } from "
 /** What the room is doing right now, in words for the Frank note. */
 type Work =
   | { kind: "idle" }
-  | { kind: "working"; saying: string; where: { section: number; part?: string } | null }
-  | { kind: "failed"; saying: string; retry: () => void }
+  | { kind: "working"; saying: string; where: BeatWhere | null }
+  | { kind: "failed"; saying: string; retry: () => void; untouched?: boolean }
+
+type JobOutcome = "done" | "job-failed" | "adopted-unstable" | "superseded"
 
 export default function MusicPage() {
   const params = useParams()
@@ -69,14 +83,20 @@ export default function MusicPage() {
   const [isThinking, setIsThinking] = useState(false)
   const [work, setWork] = useState<Work>({ kind: "idle" })
   const [loaded, setLoaded] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [stageText, setStageText] = useState("")
   const [stagedEdits, setStagedEdits] = useState<StagedBeatEdit[]>([])
 
   const historyRef = useRef<ConversationMessage[]>([])
+  const jobTokenRef = useRef(0)
+  const jobBusyRef = useRef(false)
+  const stagedAgainstRef = useRef<string | null>(null)
 
   useEffect(() => {
     setStagedEdits([])
-  }, [activeVersion?.id])
+    stagedAgainstRef.current = null
+    setWork((w) => (w.kind === "working" ? { ...w, where: null } : w))
+  }, [activeVersion?.id, activeVersion?.params.sections?.length])
 
   // Refine loop: "something feels wrong" -> directions to hear (spec 08)
   const [refineKey, setRefineKey] = useState(0)
@@ -102,85 +122,137 @@ export default function MusicPage() {
     async (versionId: string) => {
       const vs = await listBeatVersions(projectId)
       setVersions(vs)
-      const v = vs.find((x) => x.id === versionId) ?? vs[0] ?? null
+      const v = findBeatVersion(vs, versionId)
+      if (!v) throw new Error("I couldn't find the new version in your music yet. Want to try loading it again?")
       setActiveVersion(v)
-      if (v) updateActiveState({ active_beat_version_id: v.id })
+      updateActiveState({ active_beat_version_id: v.id })
       return v
     },
     [projectId, updateActiveState],
   )
 
-  const loadVersions = useCallback(async () => {
-    const vs = await listBeatVersions(projectId)
-    setVersions(vs)
-    const activeId = activeState?.active_beat_version_id
-    const active = vs.find((v) => v.id === activeId) ?? vs[0] ?? null
-    setActiveVersion(active)
-    // Push the newest beat into the shared store so the Voice and Blend rooms know a beat exists and which.
-    if (active && active.id !== activeState?.active_beat_version_id) {
-      updateActiveState({ active_beat_version_id: active.id })
-    }
-    return active
-  }, [projectId, activeState?.active_beat_version_id, updateActiveState])
+  const loadInitial = useCallback(async () => {
+    setLoadError(null)
+    try {
+      const [fp, vs] = await Promise.all([getFingerprint(projectId), listBeatVersions(projectId)])
+      setFingerprint(fp?.fingerprint ?? null)
+      setVersions(vs)
+      const active = findBeatVersion(vs, activeState?.active_beat_version_id) ?? vs[0] ?? null
+      setActiveVersion(active)
+      setLoaded(true)
 
-  // On entry AND whenever the shared state refreshes: reload the fingerprint and versions so the room reflects
-  // anything made elsewhere. Honours the active pointer rather than assuming the newest. Greets only once.
+      if (greetedRef.current) return
+      greetedRef.current = true
+      const opening =
+        vs.length > 0
+          ? "Here's your music. Tell me what you'd like to change, or press any part in the grid."
+          : fp?.fingerprint
+            ? "Your feeling is ready. Want me to build the music from it? You can also tell me anything specific first."
+            : "Let's make the music behind your song. How do you want it to move? Tell me the feeling and I'll build from there."
+      setTurns([{ id: crypto.randomUUID(), role: "assistant", content: opening }])
+    } catch (err) {
+      setLoaded(false)
+      setLoadError(beatErrorDetail(err, "I couldn't load your music just now. Want to try again?"))
+    }
+  }, [projectId, activeState?.active_beat_version_id])
+
   useEffect(() => {
     void loadSong(projectId)
-    Promise.all([getFingerprint(projectId), listBeatVersions(projectId)])
-      .then(([fp, vs]) => {
-        setFingerprint(fp?.fingerprint ?? null)
-        setVersions(vs)
-        const active = vs.find((v) => v.id === activeState?.active_beat_version_id) ?? vs[0] ?? null
-        setActiveVersion(active)
-        setLoaded(true)
+    void loadInitial()
+  }, [projectId, revision, loadSong, loadInitial])
 
-        if (greetedRef.current) return
-        greetedRef.current = true
-        const opening =
-          vs.length > 0
-            ? "Here's your music. Tell me what you'd like to change, or press any part in the grid."
-            : fp?.fingerprint
-              ? "Your feeling is ready. Want me to build the music from it? You can also tell me anything specific first."
-              : "Let's make the music behind your song. How do you want it to move? Tell me the feeling and I'll build from there."
-        setTurns([{ id: crypto.randomUUID(), role: "assistant", content: opening }])
-      })
-      .catch(() => setLoaded(true))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId, revision, loadSong])
+  function supersedeJob() {
+    if (!jobBusyRef.current) return
+    jobTokenRef.current += 1
+    jobBusyRef.current = false
+    setWork({ kind: "idle" })
+    say("You picked another version, so I left the one being made in the list.")
+  }
 
   /** Run a job that makes a new version, saying what is happening on the stage (in place) and in the panel. */
   async function runJob(
     startJob: () => Promise<{ job_id: string }>,
     saying: string,
-    where: { section: number; part?: string } | null,
-  ): Promise<boolean> {
+    where: BeatWhere | null,
+  ): Promise<JobOutcome> {
+    const token = ++jobTokenRef.current
+    jobBusyRef.current = true
     const retry = () => void runJob(startJob, saying, where)
     setWork({ kind: "working", saying, where })
+    let phase: "job" | "adopt" | "list" | "play" = "job"
+    let adoptedId: string | null = null
     try {
       const { job_id } = await startJob()
+      if (token !== jobTokenRef.current) return "superseded"
       const done = await pollJob(job_id)
-      const madeId = (done.result as { beat_version_id?: string } | null)?.beat_version_id
-      const v = madeId ? await adoptVersion(madeId) : await loadVersions()
+      if (token !== jobTokenRef.current) return "superseded"
+      const madeId = (done.result as { beat_version_id?: unknown } | null)?.beat_version_id
+      if (typeof madeId !== "string" || !madeId) throw new Error("The new version wasn't ready in the list. Want to try again?")
+
+      phase = "adopt"
+      const vs = await listBeatVersions(projectId)
+      if (token !== jobTokenRef.current) return "superseded"
+      const v = findBeatVersion(vs, madeId)
+      if (!v) throw new Error("I couldn't find the new version in your music yet. Want to try loading it again?")
+      setVersions(vs)
+      setActiveVersion(v)
+      updateActiveState({ active_beat_version_id: v.id })
+      adoptedId = v.id
+
+      phase = "list"
+      const fresh = await listBeatVersions(projectId)
+      if (token !== jobTokenRef.current) return "superseded"
+      setVersions(fresh)
+      const confirmed = findBeatVersion(fresh, adoptedId)
+      if (!confirmed) throw new Error("I couldn't confirm the new version in your music. Want to try loading it again?")
+
+      phase = "play"
+      if (confirmed.render_url) await engine.play(beatTrack(confirmed), { keepPosition: true })
+      else engine.pause()
+      if (token !== jobTokenRef.current) return "superseded"
       const changes = (done.result as { changes?: string[] } | null)?.changes ?? []
       setWork({ kind: "idle" })
-      if (v?.render_url) void engine.play(beatTrack(v), { keepPosition: true })
       say(
         "",
         <ChangeLine
           material="music"
-          actions={v?.render_url ? [{ label: "Hear it", onClick: () => void engine.play(beatTrack(v), { keepPosition: true }), ariaLabel: `Hear ${v.label}` }] : []}
+          actions={confirmed.render_url ? [{ label: "Hear it", onClick: () => void engine.play(beatTrack(confirmed), { keepPosition: true }), ariaLabel: `Hear ${confirmed.label}` }] : []}
         >
-          {v?.label ?? "New version"}: {changes.length ? changes.join(" ") : "ready"}
+          {confirmed.label ?? "New version"}: {changes.length ? changes.join(" ") : "ready"}
         </ChangeLine>,
       )
-      return true
+      return "done"
     } catch (err) {
-      // The server's reason is already in plain words ("The drums aren't playing there...").
-      const reason = err instanceof Error && err.message ? err.message : "Frank hit a snag making that. Want to try again?"
-      setWork({ kind: "failed", saying: reason, retry })
-      say(reason)
-      return false
+      if (token !== jobTokenRef.current) return "superseded"
+      const detail = beatErrorDetail(err, "Frank hit a snag making that. Want to try again?")
+      if (!adoptedId) {
+        setWork({ kind: "failed", saying: detail, retry, untouched: true })
+        say(detail)
+        return "job-failed"
+      }
+      const message = beatJobFailureMessage(phase === "play" ? "play" : "list", detail)
+      const recover = () => void (async () => {
+        try {
+          const vs = await listBeatVersions(projectId)
+          setVersions(vs)
+          const v = findBeatVersion(vs, adoptedId)
+          if (!v) throw new Error("I couldn't find that version just now.")
+          setActiveVersion(v)
+          if (v.render_url) await engine.play(beatTrack(v), { keepPosition: true })
+          else engine.pause()
+          setWork({ kind: "idle" })
+          say("That version is playing now.")
+        } catch (e) {
+          const again = beatErrorDetail(e, "I couldn't load that version just now.")
+          setWork({ kind: "failed", saying: again, retry: recover, untouched: false })
+          say(again)
+        }
+      })()
+      setWork({ kind: "failed", saying: message, retry: recover, untouched: false })
+      say(message)
+      return "adopted-unstable"
+    } finally {
+      if (token === jobTokenRef.current) jobBusyRef.current = false
     }
   }
 
@@ -188,9 +260,16 @@ export default function MusicPage() {
     void runJob(() => generateBeat(projectId, fingerprint ?? {}, structureContext), "Building your music from the feeling. This takes about a minute.", null)
   }
 
-  function stageEdit(ops: BeatOperation[], where: { section: number; part?: string }, saying: string) {
-    if (!ops.length) return
+  function stageEdit(ops: BeatOperation[], where: BeatWhere, saying: string): boolean {
+    if (!ops.length) return false
+    const valid = validateBeatOperations(ops)
+    if (!valid.ok) {
+      say(valid.error)
+      return false
+    }
+    stagedAgainstRef.current = activeVersion?.id ?? null
     setStagedEdits((edits) => addBeatEdit(edits, { id: crypto.randomUUID(), ops, where, words: saying }))
+    return true
   }
 
   function stageRename(sectionIndex: number, label: string, saying: string) {
@@ -201,20 +280,22 @@ export default function MusicPage() {
     setStagedEdits([])
   }
 
-  async function applyChanges(): Promise<boolean> {
+  async function applyChanges(): Promise<JobOutcome> {
     const edits = [...stagedEdits]
-    if (!edits.length || work.kind === "working") return false
+    if (!edits.length || jobBusyRef.current) return "superseded"
+    const stagedAgainst = stagedAgainstRef.current
+    const versionAtStart = activeVersion?.id
     setStagedEdits([])
-    const ok = await runJob(
+    const outcome = await runJob(
       () => applyBeatOperations(projectId, beatOps(edits)),
       `Applying ${edits.length} change${edits.length === 1 ? "" : "s"}. This takes a minute or two.`,
       edits[0].where,
     )
-    if (!ok) setStagedEdits(edits)
-    return ok
+    if (outcome === "job-failed" && canRestoreStagedEdits(versionAtStart, stagedAgainst)) setStagedEdits(edits)
+    return outcome
   }
 
-  async function dispatchAction(action: ConversationAction, message = "") {
+  async function dispatchAction(action: ConversationAction, message = ""): Promise<boolean> {
     const p = action.params as Record<string, unknown>
     switch (action.type) {
       case "restart_from_approved":
@@ -224,41 +305,36 @@ export default function MusicPage() {
           "Starting from the feeling you kept and growing the rest from it. This takes about a minute.",
           null,
         )
-        break
+        return false
       case "generate_full_beat":
         await runJob(
           () => generateBeat(projectId, fingerprint ?? {}, (p.structure_context as Record<string, unknown>) ?? structureContext),
           "Building your music. This takes about a minute.",
           null,
         )
-        break
+        return false
       case "beat_operations": {
         const ops = (p.operations as BeatOperation[]) ?? []
-        if (ops.length) {
-          setStagedEdits((edits) => addBeatEdit(edits, {
-            id: crypto.randomUUID(),
-            ops,
-            where: beatEditWhere(ops[0]),
-            words: message || "Change waiting to apply",
-          }))
-        }
-        break
+        if (!ops.length) return false
+        return stageEdit(ops, beatEditWhere(ops[0]), message || "Change waiting to apply")
       }
       case "restore_version":
         await handleSetActive(String(p.version_id))
-        break
+        return false
       case "refine":
         startRefine(typeof p.concern === "string" ? p.concern : null)
-        break
+        return false
       case "compare_versions":
         setCandidates((p.candidates as VersionCandidate[]) ?? [])
-        break
+        return false
       case "set_section_label": {
         const index = Number(p.section_index)
         const label = String(p.label)
         if (Number.isInteger(index)) stageRename(index, label, message || `Rename that section to “${label}”`)
-        break
+        return false
       }
+      default:
+        return false
     }
   }
 
@@ -282,19 +358,33 @@ export default function MusicPage() {
       setTurns((t) => [...t, { id: crypto.randomUUID(), role: "assistant", content: res.message }])
       historyRef.current.push({ role: "assistant", content: res.message })
       setIsThinking(false)
-      for (const action of res.actions) await dispatchAction(action, res.message)
-    } catch {
+      let stagedCount = 0
+      for (const action of res.actions) {
+        if (await dispatchAction(action, res.message)) stagedCount += 1
+      }
+      if (res.staged === true && stagedCount > 0) stagedAgainstRef.current = activeVersion?.id ?? null
+    } catch (err) {
       setIsThinking(false)
-      setTurns((t) => [...t, { id: crypto.randomUUID(), role: "assistant", content: "Frank zoned out for a second. Say that again?" }])
+      say(beatErrorDetail(err, "I couldn't answer just then. Try saying it again?"))
     }
   }
 
   async function handleSetActive(versionId: string) {
-    await setActiveBeatVersion(projectId, versionId)
-    updateActiveState({ active_beat_version_id: versionId })
-    const v = versions.find((x) => x.id === versionId) ?? null
-    setActiveVersion(v)
-    if (v) say("", <ChangeLine material="music">{v.label} is back in the song. Everything after it is kept.</ChangeLine>)
+    supersedeJob()
+    try {
+      await setActiveBeatVersion(projectId, versionId)
+      updateActiveState({ active_beat_version_id: versionId })
+      const vs = await listBeatVersions(projectId)
+      setVersions(vs)
+      const v = findBeatVersion(vs, versionId)
+      if (!v) throw new Error("I couldn't find that version after bringing it back.")
+      setActiveVersion(v)
+      if (v.render_url) await engine.play(beatTrack(v), { keepPosition: true })
+      else engine.pause()
+      say("", <ChangeLine material="music">{v.label} is back in the song. {v.render_url ? "Everything after it is kept." : "Its sound file is missing, so there's nothing to play yet."}</ChangeLine>)
+    } catch (err) {
+      say(beatErrorDetail(err, "I couldn't put that version back. Nothing changed."))
+    }
   }
 
   // "Hear it with my voice": a throwaway preview of the music with the recorded voice over it
@@ -323,7 +413,9 @@ export default function MusicPage() {
   }
 
   const sections: BeatSection[] = activeVersion?.params.sections ?? []
-  const hasBeat = Boolean(activeVersion?.render_url)
+  const hasArrangement = sections.length > 0
+  const hasRender = Boolean(activeVersion?.render_url)
+  const hasBeat = hasArrangement
   const hasVoice = Boolean(record?.vocal)
   const busy = work.kind === "working"
   const lead = describeLead(activeVersion?.params.lead_info)
@@ -333,15 +425,22 @@ export default function MusicPage() {
   let note: React.ReactNode
   let aside: React.ReactNode
   let answers: { label: string; onClick: () => void; primary?: boolean; disabled?: boolean }[] = []
-  if (!loaded) {
+  if (loadError) {
+    note = loadError
+    aside = "Your song is safe. Try loading the room again."
+    answers = [{ label: "Try again", onClick: () => void loadInitial() }]
+  } else if (!loaded) {
     note = "Getting your music ready."
   } else if (work.kind === "working") {
     note = work.saying
     aside = "You can keep working in other rooms while it's made."
   } else if (work.kind === "failed") {
     note = work.saying
-    aside = hasBeat ? "The music you had is untouched." : undefined
+    aside = work.untouched && hasBeat ? "The music you had is untouched." : undefined
     answers = [{ label: "Try again", onClick: work.retry }]
+  } else if (hasArrangement && !hasRender) {
+    note = "The arrangement is saved, but its sound file is missing. I can build the sound again from the feeling you kept."
+    answers = [{ label: "Build the sound again", primary: true, onClick: buildMusic }]
   } else if (hasBeat && stagedEdits.length > 0) {
     note = `${stagedEdits.length} change${stagedEdits.length === 1 ? "" : "s"} waiting. Nothing has been made yet — tell Frank when to apply.`
     aside = stagedEdits.map((edit) => edit.words).join(" · ")
@@ -387,7 +486,7 @@ export default function MusicPage() {
     answers = [{ label: "Go to Feeling", onClick: () => router.push(`/${projectId}/feel`) }]
   }
 
-  const showAsk = loaded && !hasBeat && !fingerprint && work.kind !== "working"
+  const showAsk = loaded && !loadError && !hasBeat && !fingerprint && work.kind !== "working"
 
   return (
     <div className="flex h-full">
@@ -404,7 +503,7 @@ export default function MusicPage() {
         </div>
 
         <div className="mx-auto w-full max-w-[1020px]">
-          <FrankNote aside={aside} answers={answers} material="music" problem={work.kind === "failed"} busy={busy} appearance="room" roleLabel="Producer Note">
+          <FrankNote aside={aside} answers={answers} material="music" problem={Boolean(loadError) || work.kind === "failed"} busy={busy} appearance="room" roleLabel="Producer Note">
             {note}
           </FrankNote>
         </div>
@@ -461,8 +560,14 @@ export default function MusicPage() {
             onSay={(t) => say(t)}
             onCommitted={async (result) => {
               const id = result?.beat_version_id
-              if (typeof id === "string") await adoptVersion(id)
-              else await loadVersions()
+              if (typeof id !== "string" || !id) throw new Error("I couldn't find the new version. Want to try again?")
+              await adoptVersion(id)
+              const vs = await listBeatVersions(projectId)
+              setVersions(vs)
+              const confirmed = findBeatVersion(vs, id)
+              if (!confirmed) throw new Error("I couldn't confirm the new version in the list.")
+              if (confirmed.render_url) await engine.play(beatTrack(confirmed), { keepPosition: true })
+              else engine.pause()
             }}
             onClose={() => setRefineKey(0)}
           />
@@ -545,9 +650,15 @@ export default function MusicPage() {
                 versions={versions}
                 activeVersionId={activeVersion?.id ?? null}
                 onSetActive={handleSetActive}
+                switchDisabled={busy}
                 onRename={async (id, label) => {
-                  await renameVersion(projectId, "beat", id, label)
-                  setVersions((vs) => vs.map((v) => (v.id === id ? { ...v, label } : v)))
+                  try {
+                    await renameVersion(projectId, "beat", id, label)
+                    setVersions((vs) => vs.map((v) => (v.id === id ? { ...v, label } : v)))
+                    setActiveVersion((v) => (v?.id === id ? { ...v, label } : v))
+                  } catch (err) {
+                    say(beatErrorDetail(err, "I couldn't rename that version."))
+                  }
                 }}
               />
             </div>
@@ -563,6 +674,7 @@ export default function MusicPage() {
         turns={turns}
         onSend={handleSend}
         isThinking={isThinking}
+        busy={busy}
         placeholder="Tell Frank what to change…"
       />
     </div>

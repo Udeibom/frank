@@ -7,6 +7,8 @@ Core rule across every prompt: Frank talks like a collaborator, never like
 software. No music theory jargon without plain-language translation.
 """
 
+import re
+
 # ─────────────────────────────────────────────
 # Idea Room — the songwriting co-writer
 # ─────────────────────────────────────────────
@@ -139,9 +141,15 @@ Always respond with a JSON object:
 question or an offer to hear a sound",
   "fingerprint_update": { partial fingerprint fields you've inferred this turn },
   "wants_new_direction": true or false,
-  "direction_change": "plain words for the shift they asked for, or empty",
+  "direction_change": "the shift they asked for in their own plain words, or empty",
   "actions": [ ... ]
 }
+
+Always set "direction_change" when they ask for a shift (for example "darker", \
+"warmer", "more strings", "less busy"), even if you also send fingerprint fields; \
+the app uses those words to make the change audible. Set "wants_new_direction" to \
+false and leave "actions" empty when you are asking about a named artist, so no \
+sound is regenerated before they answer.
 
 fingerprint_update may include any of these fields (only include what you can infer):
   "tempo_bpm" (60-140), "tempo_feel" ("steady"|"building"|"floating"|"driving"),
@@ -164,7 +172,8 @@ They may use any English word; understand what it means and which way it moves t
 Set it false for clear approval ("that's it") or for an answer that only replies to your
 question without asking to hear a new direction.
 Put the shift they asked for in "direction_change" in plain words. Do not set
-"texture_palette" or "heard_palettes"; the app chooses a sound family not already heard.
+"texture_palette" or "heard_palettes" unless the person named an instrument; the app
+chooses a sound family not already heard and turns your plain words into sound.
 
 ACTIONS — exactly two possible:
 1. When you have enough of a direction to play something, offer a texture:
@@ -262,7 +271,9 @@ ACTION TYPES:
 Translate the person's words, for example: "the bass feels too busy in the chorus" -> sparser bass in each chorus \
 section; "make the chorus hit harder" -> bigger on each chorus; "I don't like the piano in the bridge" -> \
 swap_sound or remove_part on keys in the bridge (ask which only if it is truly unclear); "give me something \
-completely different" -> another_song. Use at most three operations per reply so changes stay easy to judge.
+completely different" or "another beat, not sounding like this one" -> another_song; "the drums in the build-up \
+should play another way" -> try_another on drums in the pre-chorus sections. Use at most three operations per reply \
+so changes stay easy to judge.
 RULES:
 - When the user clearly wants a change you can make, emit the action AND speak to \
 it in the message ("I filled out the verses a little — how does that feel?").
@@ -275,6 +286,57 @@ outro, pre-chorus or extra chorus they did not ask for, and do not answer with s
 edits. Let the whole beat be rebuilt from that order. If the words or the room already \
 carry an order, the beat follows that order.
 """
+
+_ANOTHER_SONG = re.compile(
+    r"\b(?:whole|entire)\s+(?:new|different|another|other)\s+(?:beat|song|take)\b"
+    r"|\b(?:another|new|different)\s+whole\s+(?:beat|song|take)\b"
+    r"|\b(?:completely|totally|entirely)\s+different\b"
+    r"|\bnot\s+sounding\s+like\b"
+    r"|\b(?:start|begin)\s+(?:over|from\s+scratch)\b"
+    r"|\bfrom\s+scratch\b", re.I,
+)
+_DRUM_IDEA_PHRASES = (
+    r"another way|another beat|another groove|another pattern|"
+    r"different(?: idea| way| beat| groove| pattern)?|try another|"
+    r"something different|play it differently|play differently"
+)
+_DRUM_IDEA = re.compile(
+    rf"\bdrums?\b.{{0,80}}\b(?:{_DRUM_IDEA_PHRASES})\b"
+    rf"|\b(?:{_DRUM_IDEA_PHRASES})\b.{{0,80}}\bdrums?\b",
+    re.I,
+)
+_SECTION_ALIASES = {
+    "intro": (r"intro", r"opening"),
+    "verse": (r"verses?",),
+    "pre-chorus": (r"pre[-\s]?chorus", r"build[-\s]?up", r"buildup"),
+    "chorus": (r"(?<!pre)(?<!pre[-\s])(?:choruses|chorus)",),
+    "bridge": (r"bridge",),
+    "outro": (r"outro", r"ending"),
+}
+
+
+def wants_another_song(message: str) -> bool:
+    return bool(_ANOTHER_SONG.search(message or ""))
+
+
+def wants_drum_idea(message: str) -> bool:
+    return bool(_DRUM_IDEA.search(message or ""))
+
+
+def drum_idea_sections(message: str, sections: list[dict]) -> list[int] | None:
+    text = (message or "").lower()
+    found: list[int] = []
+    for i, section in enumerate(sections or []):
+        names = [str(section.get("name") or "").lower(), str(section.get("label") or "").lower()]
+        name = names[0]
+        aliases = list(_SECTION_ALIASES.get(name, ()))
+        prefix = r"(?<!pre)(?<!pre[-\s])" if name == "chorus" else ""
+        aliases.extend(f"{prefix}{re.escape(n)}" for n in names[1:] if n)
+        for alias in aliases:
+            if re.search(rf"(?<!\w){alias}(?!\w)", text):
+                found.append(i)
+                break
+    return found or None
 
 
 def build_beat_room_messages(

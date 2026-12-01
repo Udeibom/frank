@@ -39,6 +39,20 @@ async def get_latest_fingerprint(project_id: str) -> Optional[dict]:
     return result.data[0] if result.data else None
 
 
+async def get_fingerprint(project_id: str, fingerprint_id: str) -> Optional[dict]:
+    """One fingerprint, only if it belongs to this song."""
+    supabase = get_supabase()
+    result = (
+        supabase.table("feel_fingerprints")
+        .select("*")
+        .eq("project_id", project_id)
+        .eq("id", fingerprint_id)
+        .limit(1)
+        .execute()
+    )
+    return result.data[0] if result.data else None
+
+
 # ─── Texture samples ─────────────────────────
 
 async def save_texture(
@@ -93,7 +107,7 @@ async def list_textures(project_id: str) -> list[dict]:
     supabase = get_supabase()
     result = (
         supabase.table("texture_samples")
-        .select("id, audio_url, approved, created_at")
+        .select("id, audio_url, approved, created_at, fingerprint_id")
         .eq("project_id", project_id)
         .order("created_at")
         .execute()
@@ -106,7 +120,7 @@ async def get_texture(project_id: str, texture_id: str) -> Optional[dict]:
     supabase = get_supabase()
     result = (
         supabase.table("texture_samples")
-        .select("id, audio_url, approved, created_at")
+        .select("id, audio_url, approved, created_at, fingerprint_id")
         .eq("project_id", project_id)
         .eq("id", texture_id)
         .limit(1)

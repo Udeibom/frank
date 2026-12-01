@@ -80,11 +80,11 @@ class SynthSession:
         if off:
             self._take(SYNTH_BLOCK - off)
 
-    def render(self, part: Part, bpm: float, total_beats: float) -> np.ndarray:
+    def render(self, part: Part, bpm: float, total_beats: float, tail_seconds: float | None = None) -> np.ndarray:
         if self._sampled:
             from app.services.generation import sampled
 
-            recorded = sampled.render(part, bpm, total_beats, TAIL_SECONDS)
+            recorded = sampled.render(part, bpm, total_beats, TAIL_SECONDS if tail_seconds is None else tail_seconds)
             if recorded is not None:
                 return recorded
         fs = self._fs
@@ -104,7 +104,7 @@ class SynthSession:
         events.sort(key=lambda e: e[0])
 
         total_samples = _beats_to_samples(total_beats, bpm)
-        tail_samples = int(TAIL_SECONDS * SAMPLE_RATE)
+        tail_samples = int((TAIL_SECONDS if tail_seconds is None else tail_seconds) * SAMPLE_RATE)
         out = np.zeros((total_samples + tail_samples, 2), dtype=np.int16)
         cursor = 0
 

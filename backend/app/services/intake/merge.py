@@ -43,6 +43,8 @@ def merge_fingerprint(existing: Optional[dict], hints: dict) -> tuple[dict, list
             filled.append(field)
         elif field == "mode" and current in ("minor", "major") and current != value:
             conflicts.append(Conflict("mode", current, value))
+        elif field == "key" and str(current).strip().lower() != str(value).strip().lower():
+            conflicts.append(Conflict("key", current, value))
         elif field == "energy_level":
             try:
                 if abs(float(current) - float(value)) >= ENERGY_GAP:
@@ -52,6 +54,17 @@ def merge_fingerprint(existing: Optional[dict], hints: dict) -> tuple[dict, list
     return merged, filled, conflicts
 
 
+def conflicting_fields(existing: Optional[dict], hints: dict) -> set[str]:
+    """Fields that disagree with what the song already settled."""
+    return {c.field for c in merge_fingerprint(existing, hints)[2]}
+
+
+def without_conflicts(existing: Optional[dict], hints: dict) -> dict:
+    """Only the hints that can be applied now; a disagreement waits for the person's answer."""
+    skip = conflicting_fields(existing, hints)
+    return {k: v for k, v in hints.items() if k not in skip and v is not None}
+
+
 def conflict_question(conflicts: list[Conflict], source: str = "words") -> Optional[str]:
     """
     ONE plain question about the most important disagreement, or nothing. `source` is what the new
@@ -59,6 +72,11 @@ def conflict_question(conflicts: list[Conflict], source: str = "words") -> Optio
     """
     by_field = {c.field: c for c in conflicts}
     feel = "feel" if source.endswith("s") else "feels"         # "your words feel", "your tune feels"
+    if "key" in by_field:
+        return (
+            f"Your {source} {feel} different from the sound we've settled on so far. "
+            "Which should lead the song: what you shared, what we have so far, or both?"
+        )
     if "mode" in by_field:
         c = by_field["mode"]
         new = "heavier" if c.suggested == "minor" else "brighter"

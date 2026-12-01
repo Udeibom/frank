@@ -8,6 +8,7 @@ from hypothesis import given, settings, strategies as st
 
 from app.services.generation import beat, composer, ops
 from app.services.generation import fingerprint as fp_utils
+from app.services.llm import prompts as beat_prompts
 
 FP = fp_utils.normalize({"tempo_bpm": 96, "key": "A minor", "energy_level": 0.6, "density": 0.5, "warmth": 0.6, "brightness": 0.4})
 SEED = 1234
@@ -118,12 +119,27 @@ def test_repeat_and_remove_keep_the_structure_valid():
 
 def test_another_song_is_a_different_song_and_repeatable():
     sections = plan()
-    _, seed1, _ = ops.apply_operations(sections, SEED, [{"op": "another_song"}])
+    after, seed1, _ = ops.apply_operations(sections, SEED, [{"op": "another_song"}])
     _, seed2, _ = ops.apply_operations(sections, SEED, [{"op": "another_song"}])
     assert seed1 == seed2 != SEED
-    a, b = score(sections), score(sections, seed1)
+    assert all((s.parts.get(p) or {}).get("reseed") == 1 for s in after for p in s.layers)
+    a, b = score(sections), score(after, seed1)
     changed = sum(a[k] != b.get(k) for k in a)
-    assert changed / len(a) > 0.5
+    assert changed / len(a) > 0.75
+    assert all(a[k] != b.get(k) for k in a if k[1] in ops.PARTS)
+
+
+def test_whole_new_beat_words_are_understood_without_the_model():
+    assert beat_prompts.wants_another_song("another beat, not sounding like this one")
+    assert beat_prompts.wants_another_song("give me a completely different take")
+    assert not beat_prompts.wants_another_song("another idea for the bass in the chorus")
+
+
+def test_drum_idea_words_find_the_buildup():
+    sections = [{"name": "verse", "label": "Verse"}, {"name": "pre-chorus", "label": "Build-up"}]
+    words = "in the prechorus the drums should play another way"
+    assert beat_prompts.wants_drum_idea(words)
+    assert beat_prompts.drum_idea_sections(words, sections) == [1]
 
 
 def test_busier_never_means_fewer_notes():
@@ -203,3 +219,39 @@ def test_an_edit_that_changes_nothing_audible_says_so():
         ops.apply_audible(before, SEED, [{"op": "swap_sound", "part": "keys", "sound": name, "section": bridge}], FP)
     _, _, _, changed = ops.apply_audible(before, SEED, [{"op": "bigger", "section": 2}], FP)
     assert 2 in changed
+
+
+def test_half_and_double_speed_are_understood_and_described_in_their_own_words():
+    fp = {**FP, "tempo_bpm": 110}
+    slow, rest, changes = ops.apply_speed(fp, [{"op": "slower", "amount": "half"}])
+    assert rest == [] and slow["tempo_bpm"] < 70
+    assert "half as fast" in changes[0]
+    fast, rest, changes = ops.apply_speed(fp, [{"op": "faster", "amount": "double"}])
+    assert rest == [] and fast["tempo_bpm"] > 150
+    assert "twice as fast" in changes[0]
+
+
+def test_later_edits_in_one_batch_still_use_the_numbers_the_person_saw():
+    before = plan()
+    bridge_uid, chorus_uid = before[5].uid, before[2].uid
+    raw = [{"op": "move", "section": 5, "to": 1}, {"op": "bigger", "section": 2},
+           {"op": "rename_section", "section": 5, "label": "Bridge again"}]
+    after, _, _ = ops.apply_operations(before, SEED, raw)
+    bridge = next(s for s in after if s.uid == bridge_uid)
+    chorus = next(s for s in after if s.uid == chorus_uid)
+    assert bridge.label == "Bridge again"
+    assert chorus.energy > before[2].energy
+    assert [s.index for s in after] == list(range(len(after)))
+
+
+def test_a_repeated_section_keeps_its_own_written_chords():
+    from app.services.generation import theory
+
+    before = plan()
+    source = next(s for s in before if s.name == "chorus")
+    written = theory.build_progression(FP["key"], FP["energy_level"], FP["tempo_feel"], variant=0, seed=9)
+    source.parts["harmony"] = {"progression": written}
+    after, _, _ = ops.apply_operations(before, SEED, [{"op": "repeat", "section": source.index}])
+    twin = next(s for s in after if s.uid != source.uid and s.name == "chorus")
+    _, _, progressions = beat.plan_contexts(after, FP, SEED)
+    assert beat.progression_for(progressions, twin) == written

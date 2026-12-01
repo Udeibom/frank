@@ -315,6 +315,58 @@ def _swing_shift(step: int, swing: float) -> float:
     return 0.0
 
 
+def _shift_lane(pattern: str, by: int) -> str:
+    if not pattern:
+        return pattern
+    by %= len(pattern)
+    return pattern[-by:] + pattern[:-by] if by else pattern
+
+
+def _toggle_lane(pattern: str, steps: tuple[int, ...]) -> str:
+    chars = list(pattern)
+    for i in steps:
+        if i < len(chars):
+            chars[i] = "." if chars[i] != "." else "x"
+    return "".join(chars)
+
+
+def _add_step(pattern: str, steps: tuple[int, ...]) -> str:
+    chars = list(pattern)
+    for i in steps:
+        if i < len(chars) and chars[i] == ".":
+            chars[i] = "x"
+            return "".join(chars)
+    return pattern
+
+
+def _tapped_variant(lanes: dict, ctx: SectionContext, half: bool, variation: int) -> dict:
+    """A new idea for a tapped groove: add a kick and a hat, keeping the person's own hits where they are."""
+    out = dict(lanes)
+    kick = "half_kick" if half else "kick"
+    hat = "half_hat" if half else "hat"
+    rng = rng_for(ctx.seed, ctx.index, "tapped-variant", variation)
+    out[kick] = _add_step(out.get(kick, ""), tuple(rng.sample([1, 2, 6, 10, 11, 14], 2)))
+    out[hat] = _add_step(out.get(hat, ""), tuple(rng.sample([2, 6, 9, 13], 2)))
+    return out
+
+
+def _drum_variant(lanes: dict, idea: int, half: bool) -> dict:
+    out = dict(lanes)
+    kick = "half_kick" if half else "kick"
+    snare = "half_snare" if half else "snare"
+    hat = "half_hat" if half else "hat"
+    variant = (idea - 1) % 4 + 1
+    if variant in (1, 2):
+        out[kick] = _toggle_lane(out.get(kick, ""), (2, 10))
+    else:
+        out[snare] = _shift_lane(out.get(snare, ""), 2)
+    if variant in (2, 3):
+        out[hat] = _shift_lane(out.get(hat, ""), 1)
+    if all(out[k] == lanes.get(k) for k in (kick, snare, hat)):
+        out[hat] = _toggle_lane(out.get(hat, ""), (1,))
+    return out
+
+
 def _fill_for(ctx: SectionContext, energy: float, bar: int, bars: int, rng) -> Optional[tuple[str, int]]:
     """
     Decide whether this bar ends in a fill, and which kind. Returns (kind, first step affected).
@@ -371,6 +423,8 @@ def compose_drums(bars: int, energy: float, density: float, ctx: Optional[Sectio
                     hat[i] = "o"
             if "".join(hat).strip("."):
                 d["hat"] = "".join(hat)
+    if ctx.part_variation:
+        d = _tapped_variant(d, ctx, half, ctx.part_variation) if style.own_groove else _drum_variant(d, _voicing_idea(ctx, "drums"), half)
 
     kick = _lane(d["half_kick"] if half else d["kick"])
     snare = _lane(d["half_snare"] if half else d["snare"])
@@ -785,7 +839,7 @@ def compose_section(
 
     def add(part: Part) -> None:
         preset = (ctx.parts.get(part.name) or {}).get("preset")
-        if preset is not None and not part.is_drums and not part.lead:
+        if preset is not None and not part.is_drums:
             part.preset = int(preset)
         parts.append(part)
 
@@ -801,7 +855,8 @@ def compose_section(
     if "melody" in active:
         if ctx.lead is not None:
             from app.services.generation import lead as lead_mod   # imported here: lead builds on this module
-            parts.append(Part("melody", lead_mod.LEAD_PROGRAM, False, lead_mod.lead_events(ctx.lead, bars, energy, ctx.seed, ctx.index), lead=True))
+            c, _ = setting("melody")
+            add(Part("melody", lead_mod.LEAD_PROGRAM, False, lead_mod.lead_events(ctx.lead, bars, energy, c.seed, c.index), lead=True))
         else:
             c, d = setting("melody")
             add(compose_melody(progression, bars, energy, d, c))
@@ -822,7 +877,7 @@ def compose_section(
         notes = edit.get("notes") or []
         variation = int(edit.get("reseed", 0) or 0)
         if variation:
-            idea = _idea(ctx, "accompaniment", variation)
+            idea = derive_seed(ctx.seed, ctx.index, "accompaniment", variation) % 4
             shifted = []
             for i, (n, st, du, ve) in enumerate(notes):
                 if idea == 0:
@@ -834,7 +889,10 @@ def compose_section(
                 else:
                     delta = 12
                 shifted.append([max(0, min(127, int(n) + delta)), st, du, ve])
-            notes = shifted[1:] + shifted[:1] if idea == 1 and len(shifted) > 1 else shifted
+            if len(shifted) > 1:
+                turn = (variation - 1) % len(shifted)
+                shifted = shifted[turn:] + shifted[:turn]
+            notes = shifted
         events = []
         for rnd in range((bars + loop_bars - 1) // loop_bars):
             off = rnd * loop_bars * 4.0

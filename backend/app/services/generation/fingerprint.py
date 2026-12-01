@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import asdict
+from typing import Any
 
 # Sensible defaults for a fingerprint that's only partially filled in.
 DEFAULTS = {
@@ -95,6 +96,85 @@ def normalize(fingerprint: dict) -> dict:
     fp["unsupported_hints"] = _unique(unsupported)
 
     return fp
+
+
+SUMMARY_ORDER = (
+    "direction_change", "key_from_hum", "key_from_tune", "key", "mode", "tempo_bpm", "tempo_feel",
+    "energy_level", "density", "brightness", "warmth", "texture_palette", "instrumentation_hints",
+    "genre_proximity", "groove",
+)
+
+
+def meaningful_update(update: dict[str, Any] | None) -> bool:
+    """True when a conversation turn actually changed the direction (not just bookkeeping)."""
+    for key in SUMMARY_ORDER:
+        value = (update or {}).get(key)
+        if value is not None and value != "" and value != [] and value != {}:
+            return True
+    return False
+
+
+def _change_phrase(key: str, value: Any) -> str | None:
+    if value is None or value == "" or value == [] or value == {}:
+        return None
+    if key == "direction_change":
+        text = str(value or "").strip()
+        return text[:160] or None
+    if key in ("key_from_hum", "key_from_tune"):
+        return "the key from what was sung" if value else None
+    if key == "key":
+        return "a settled key"
+    if key == "mode":
+        return "a settled feel"
+    if key == "tempo_bpm":
+        return "a changed pace"
+    if key == "tempo_feel":
+        return f"a {value} movement" if isinstance(value, str) else None
+    if key in ("energy_level", "density", "brightness", "warmth"):
+        try:
+            amount = float(value)
+        except (TypeError, ValueError):
+            return None
+        words = {
+            "energy_level": ("quieter", "bigger"),
+            "density": ("simpler", "busier"),
+            "brightness": ("darker", "brighter"),
+            "warmth": ("colder", "warmer"),
+        }[key]
+        return words[0] if amount < 0.5 else words[1]
+    if key == "texture_palette":
+        return "a different sound family"
+    if key == "instrumentation_hints":
+        if isinstance(value, (list, tuple)):
+            for hint in ("strings", "piano", "organ", "guitar", "bells", "synth", "drums"):
+                if any(hint in str(v).lower() for v in value):
+                    return f"more {hint}"
+        return "a changed sound family"
+    if key == "genre_proximity":
+        return "sound ideas from the words"
+    if key == "groove":
+        return "the rhythm they tapped"
+    return None
+
+
+def conversation_summary(
+    previous: str | None, update: dict[str, Any] | None = None, kept: str | None = None
+) -> str:
+    """A short memory of what changed, never a copy of the last assistant sentence."""
+    parts: list[str] = []
+    if kept:
+        parts.append(f"kept {kept}")
+    for key in SUMMARY_ORDER:
+        phrase = _change_phrase(key, (update or {}).get(key))
+        if phrase:
+            parts.append(phrase)
+    line = ", ".join(dict.fromkeys(parts))
+    old = str(previous or "").strip()
+    if not line:
+        return old
+    if line.lower() in old.lower():
+        return old
+    return f"{old} {line}".strip() if old else line
 
 
 def approved_start(fingerprint: dict | None) -> dict | None:

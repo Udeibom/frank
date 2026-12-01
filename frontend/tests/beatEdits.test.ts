@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest"
-import { addBeatEdit, beatEditWhere, beatOps, isBeatApplyRequest, isBeatCellStaged, isBeatSectionStaged, projectedLayers, stagedSectionLabel, type StagedBeatEdit } from "@/lib/beatEdits"
+import {
+  addBeatEdit,
+  beatEditConflictKey,
+  beatEditWhere,
+  beatOps,
+  isBeatApplyRequest,
+  isBeatCellStaged,
+  isBeatSectionStaged,
+  projectedLayers,
+  stagedSectionLabel,
+  validateBeatOperations,
+  type StagedBeatEdit,
+} from "@/lib/beatEdits"
 import type { BeatOperation, BeatSection } from "@/lib/api/beat"
 
 function section(label: string): BeatSection {
@@ -60,6 +72,19 @@ describe("staged beat edits", () => {
     expect(projectedLayers(sections, edits.slice(1))[0]).toEqual(["drums", "keys", "pad"])
   })
 
+  it("projects a list of sections and an all-sections edit into every affected cell", () => {
+    const sections = [section("One"), section("Two"), section("Three")]
+    const edits = [
+      edit("many", [{ op: "remove_part", part: "keys", section: [0, 2] }], { section: [0, 2], part: "keys" }),
+      edit("all", [{ op: "add_part", part: "pad", section: "all" }], { section: "all", part: "pad" }),
+    ]
+    expect(projectedLayers(sections, edits)).toEqual([
+      ["drums", "pad"],
+      ["drums", "keys", "pad"],
+      ["drums", "pad"],
+    ])
+  })
+
   it("never lets more than eight operations wait at once", () => {
     let edits: StagedBeatEdit[] = []
     for (let i = 0; i < 10; i++) edits = addBeatEdit(edits, edit(String(i), [{ op: "bigger", section: i }], { section: i }))
@@ -76,32 +101,76 @@ describe("staged beat edits", () => {
     expect(stagedSectionLabel(sections, [], 0)).toBe("Chorus")
   })
 
-  it("marks the exact cell or section that has an edit waiting", () => {
+  it("shows a staged name for each section in a list or all sections", () => {
+    const sections = [section("One"), section("Two"), section("Three")]
+    const edits = [
+      edit("many", [{ op: "rename_section", section: [0, 2], label: "Lift" }]),
+      edit("all", [{ op: "rename_section", section: "all", label: "Everywhere" }]),
+    ]
+    expect(stagedSectionLabel(sections, edits, 0)).toBe("Everywhere")
+    expect(stagedSectionLabel(sections, edits.slice(0, 1), 0)).toBe("Lift")
+    expect(stagedSectionLabel(sections, edits.slice(0, 1), 1)).toBe("Two")
+    expect(stagedSectionLabel(sections, edits, 2)).toBe("Everywhere")
+  })
+
+  it("marks every cell and section that has an edit waiting", () => {
     const edits = [
       edit("one", [{ op: "sparser", part: "keys", section: 1 }]),
-      edit("two", [{ op: "bigger", section: 2 }]),
+      edit("two", [{ op: "bigger", section: [2, 4] }]),
       edit("three", [{ op: "rename_section", section: 3, label: "Ending" }]),
+      edit("four", [{ op: "smaller", part: "drums", section: "all" }]),
     ]
     expect(isBeatCellStaged(edits, 1, "keys")).toBe(true)
-    expect(isBeatCellStaged(edits, 1, "drums")).toBe(false)
+    expect(isBeatCellStaged(edits, 1, "drums")).toBe(true)
     expect(isBeatCellStaged(edits, 2, "drums")).toBe(true)
-    expect(isBeatCellStaged(edits, 3, "drums")).toBe(false)
-    expect(isBeatSectionStaged(edits, 3)).toBe(true)
+    expect(isBeatCellStaged(edits, 3, "drums")).toBe(true)
+    expect(isBeatCellStaged(edits.slice(0, 1), 3, "drums")).toBe(false)
+    expect(isBeatSectionStaged(edits, 4)).toBe(true)
+    expect(isBeatSectionStaged(edits, 5)).toBe(true)
+    expect(isBeatSectionStaged(edits.slice(0, 3), 5)).toBe(false)
   })
 
   it("uses the section named in an operation when there is one", () => {
     expect(beatEditWhere({ op: "bigger", section: 4 })).toEqual({ section: 4 })
-    expect(beatEditWhere({ op: "busier", part: "drums", section: [2, 3] })).toEqual({ section: 2, part: "drums" })
-    expect(beatEditWhere({ op: "another_song" })).toEqual({ section: 0 })
+    expect(beatEditWhere({ op: "busier", part: "drums", section: [2, 3] })).toEqual({ section: [2, 3], part: "drums" })
+    expect(beatEditWhere({ op: "bigger", section: "all" })).toEqual({ section: "all" })
+    expect(beatEditWhere({ op: "another_song" })).toEqual({ section: "all" })
   })
 
-  it("only treats a plain go-ahead as permission to apply", () => {
-    expect(isBeatApplyRequest("Go ahead.")).toBe(true)
-    expect(isBeatApplyRequest("go ahead and implement them")).toBe(true)
-    expect(isBeatApplyRequest("apply changes")).toBe(true)
-    expect(isBeatApplyRequest("do it")).toBe(true)
-    expect(isBeatApplyRequest("yes")).toBe(false)
-    expect(isBeatApplyRequest("go ahead and make the chorus fuller")).toBe(false)
-    expect(isBeatApplyRequest("make the chorus fuller")).toBe(false)
+  it("gives whole-song changes a global conflict key and replaces unrelated edits", () => {
+    expect(beatEditConflictKey([{ op: "another_song" }])).toBe("global")
+    expect(beatEditConflictKey([{ op: "slower" }])).toBe("global")
+    expect(beatEditConflictKey([{ op: "bigger", section: 1 }])).toBeUndefined()
+    let edits = addBeatEdit([], edit("one", [{ op: "bigger", section: 0 }]))
+    edits = addBeatEdit(edits, edit("new-song", [{ op: "another_song" }], { section: "all" }))
+    expect(edits.map((e) => e.id)).toEqual(["new-song"])
+    expect(edits[0].conflictKey).toBe("global")
+    edits = addBeatEdit(edits, edit("section", [{ op: "bigger", section: 2 }]))
+    expect(edits.map((e) => e.id)).toEqual(["section"])
+  })
+
+  it("rejects invalid operations before they can be staged", () => {
+    expect(validateBeatOperations([{ op: "another_song" }])).toEqual({ ok: true })
+    expect(validateBeatOperations([{ op: "sparser", part: "drums", section: [0, 2] }])).toEqual({ ok: true })
+    expect(validateBeatOperations([{ op: "remove_part", part: "keys", section: "all" }])).toEqual({ ok: true })
+    expect(validateBeatOperations([]).ok).toBe(false)
+    expect(validateBeatOperations([{ op: "make_it_louder" }]).ok).toBe(false)
+    expect(validateBeatOperations([{ op: "busier", part: "tabla", section: 0 }]).ok).toBe(false)
+    expect(validateBeatOperations([{ op: "swap_sound", part: "keys", section: 0 }]).ok).toBe(false)
+    expect(validateBeatOperations([{ op: "resize", section: [0, 1], bars: 4 }]).ok).toBe(false)
+    expect(validateBeatOperations([{ op: "rename_section", section: "all", label: "Lift" }]).ok).toBe(false)
+    expect(validateBeatOperations([{ op: "add_fill", section: "all" }]).ok).toBe(false)
+    expect(validateBeatOperations([{ op: "add_fill" }]).ok).toBe(false)
+    expect(validateBeatOperations([{ op: "rename_section", section: 0 }]).ok).toBe(false)
+  })
+
+  it("treats natural confirmations as permission to apply", () => {
+    for (const words of [
+      "yes", "Yes please", "go for it", "apply them", "do that", "go ahead", "make it so",
+      "Go ahead.", "go ahead and implement them", "apply changes", "do it",
+    ]) expect(isBeatApplyRequest(words)).toBe(true)
+    for (const words of [
+      "go ahead and make the chorus fuller", "make the chorus fuller", "no", "yes but softer", "do that again later",
+    ]) expect(isBeatApplyRequest(words)).toBe(false)
   })
 })

@@ -97,7 +97,7 @@ def _fade(part: Part, lo: float, hi: float) -> None:
         if e.start < lo:
             continue
         progress = min(1.0, (e.start + min(e.duration, 0.5) - lo) / span)
-        e.velocity = max(1, int(round(e.velocity * (1.0 - 0.82 * progress))))
+        e.velocity = max(1, int(round(e.velocity * (1.0 - 0.55 * progress))))
 
 
 def _ending(parts: list[Part], progression: dict, bars: int, ctx: SectionContext) -> list[Part]:
@@ -109,8 +109,11 @@ def _ending(parts: list[Part], progression: dict, bars: int, ctx: SectionContext
         if p.lead:
             continue
         if p.is_drums:
-            _remove(p, last_bar, end)
-            _fade(p, fade_from, last_bar)
+            if (ctx.parts.get("drums") or {}).get("fill"):
+                _fade(p, fade_from, end)
+            else:
+                _remove(p, last_bar, end)
+                _fade(p, fade_from, last_bar)
         else:
             _fade(p, fade_from, end)
     return []

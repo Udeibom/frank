@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { askForDirections, chooseDirection, disagree, previewDirection } from "@/lib/api/refine"
 import { cancelJob, pollJob } from "@/lib/api/jobs"
+import { beatErrorDetail } from "@/lib/api/beat"
 import type { RefinePreview, RefineProposal } from "@/types/api"
 import { Ear, Loader2, Play, Pause, Check, X } from "lucide-react"
 import { cn } from "@/lib/utils"
@@ -103,7 +104,7 @@ export function RefinePanel({ projectId, room, concern, startKey, onSay, onCommi
       .catch((err: unknown) => {
         if (cancelled) return
         setPhase("error")
-        setProgress(err instanceof Error ? err.message : "I couldn't listen just now. Want to try again?")
+        setProgress(beatErrorDetail(err, "I couldn't listen just now. Want to try again?"))
         clearJob()
       })
     return () => {
@@ -156,7 +157,7 @@ export function RefinePanel({ projectId, room, concern, startKey, onSay, onCommi
       setPreviews((all) => ({ ...all, [n]: p }))
       play(n, "new", p)
     } catch (err) {
-      onSay(err instanceof Error ? err.message : "I couldn't play that idea just now. Want to try again?")
+      onSay(beatErrorDetail(err, "I couldn't play that idea just now. Want to try again?"))
     } finally {
       setLoadingPreview(null)
       clearJob()
@@ -176,7 +177,7 @@ export function RefinePanel({ projectId, room, concern, startKey, onSay, onCommi
       const changes = (done.result as { changes?: string[] } | null)?.changes ?? []
       onSay(`${changes.length ? changes.join(" ") + " " : ""}It's in. How does that feel? If it's not right, the other ideas are still here.`)
     } catch (err) {
-      onSay(err instanceof Error ? err.message : "Frank couldn't make that change. Want to try again?")
+      onSay(beatErrorDetail(err, "Frank couldn't make that change. Want to try again?"))
     } finally {
       setCommitting(null)
     }
@@ -191,7 +192,7 @@ export function RefinePanel({ projectId, room, concern, startKey, onSay, onCommi
       setSaid("")
       setDisagreeing(false)
     } catch (err) {
-      onSay(err instanceof Error ? err.message : "Tell me once more in a moment.")
+      onSay(beatErrorDetail(err, "Tell me once more in a moment."))
       setDisagreeing(false)
     }
   }

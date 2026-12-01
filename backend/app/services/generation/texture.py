@@ -50,11 +50,51 @@ DIFFERENT = re.compile(r"\b(something|quite|completely|totally|entirely|very)?\s
 
 
 def wants_different(text: str, interpreted: dict[str, Any] | None = None) -> bool:
-    if isinstance(interpreted, dict):
+    if isinstance(interpreted, dict) and "wants_new_direction" in interpreted:
         flag = interpreted.get("wants_new_direction")
         if flag is True or (isinstance(flag, str) and flag.strip().lower() in ("true", "yes", "1")):
             return True
+        if flag is False or (isinstance(flag, str) and flag.strip().lower() in ("false", "no", "0", "")):
+            return False
     return bool(DIFFERENT.search(text or ""))
+
+
+_CHANGE_RULES: tuple[tuple[tuple[str, ...], str, float], ...] = (
+    (("darker", "darker", "moody", "heavier", "more sombre", "more somber"), "brightness", -0.25),
+    (("brighter", "lighter", "hopeful", "sunnier"), "brightness", 0.25),
+    (("warmer", "cosier", "cozier", "closer", "more intimate"), "warmth", 0.25),
+    (("colder", "cooler", "more distant"), "warmth", -0.25),
+    (("less busy", "simpler", "sparser", "less going on", "strip it back", "calmer"), "density", -0.35),
+    (("busier", "fuller", "more going on", "more layered"), "density", 0.3),
+    (("bigger", "more urgent", "more intense", "more driving"), "energy_level", 0.25),
+    (("quieter", "hushed", "softer", "more hushed"), "energy_level", -0.25),
+    (("slower", "less urgent"), "tempo_bpm", -10),
+    (("faster", "quicker", "pick up the pace"), "tempo_bpm", 10),
+)
+
+
+def apply_direction_change(fp: dict[str, Any], change: str | None) -> dict[str, Any]:
+    """Turn a plain-language shift into concrete sound parameters the renderer can use."""
+    text = str(change or "").strip().lower()
+    if not text:
+        return {}
+    current = fp_utils.normalize(fp)
+    out: dict[str, Any] = {}
+    for index, (_, _, _, cues) in enumerate(PALETTES):
+        cues_list = "|".join(re.escape(cue) for cue in sorted(cues, key=len, reverse=True))
+        if re.search(rf"\b(?:more|add|bring in|lean into)\b.{{0,30}}\b(?:{cues_list})\b", text):
+            out["texture_palette"] = index
+            hints = [str(h) for h in (fp.get("instrumentation_hints") or [])]
+            if cues[0] not in hints:
+                out["instrumentation_hints"] = [*hints, cues[0]]
+            break
+    for phrases, field, amount in _CHANGE_RULES:
+        if any(re.search(rf"\b{re.escape(phrase)}\b", text) for phrase in phrases):
+            if field == "tempo_bpm":
+                out[field] = round(max(50, min(180, float(current[field]) + amount)), 2)
+            else:
+                out[field] = round(max(0.05, min(0.95, float(current[field]) + amount)), 2)
+    return out
 
 
 def contrast(fp: dict[str, Any], update: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -65,7 +105,7 @@ def contrast(fp: dict[str, Any], update: dict[str, Any] | None = None) -> dict[s
     heard = [h for h in (base.get("heard_palettes") or []) if isinstance(h, int)]
     heard = list(dict.fromkeys([*heard, now]))
     fresh = [i for i in range(len(PALETTES)) if i not in heard] or [i for i in range(len(PALETTES)) if i != now]
-    out: dict[str, Any] = {"texture_palette": fresh[0], "heard_palettes": heard}
+    out: dict[str, Any] = {"texture_palette": update.get("texture_palette", fresh[0]), "heard_palettes": heard}
     if "energy_level" not in update:
         energy = float(fp_utils.normalize(base)["energy_level"])
         out["energy_level"] = round(max(0.1, min(0.9, energy - 0.3 if energy >= 0.5 else energy + 0.3)), 2)
@@ -103,7 +143,7 @@ def texture_seed(fingerprint: dict, variation: int = 0) -> dict:
         extension=style.extension,
         seed=derive_seed(music_seed, "voicing"),
     )
-    texture_density = min(fp["density"], 0.45)
+    texture_density = fp["density"]
     layers = ["keys", "pad"]
     if fp["energy_level"] >= 0.55:
         layers.append("drums")
@@ -114,6 +154,24 @@ def texture_seed(fingerprint: dict, variation: int = 0) -> dict:
     snapshot["texture_palette"] = palette
     return {"bars": TEXTURE_BARS, "palette": palette, "layers": layers, "harmony": prog,
             "seed": music_seed, "variation": variation, "fingerprint": snapshot}
+
+
+def shape_tone(audio, warmth: float, brightness: float):
+    """A gentle high/low shelf so warm and dark really sound different, without changing loudness."""
+    import numpy as np
+
+    x = np.asarray(audio, dtype=np.float64)
+    peak = float(np.abs(x).max())
+    if peak == 0 or x.size < 2:
+        return np.asarray(audio)
+    spectrum = np.fft.rfft(x, axis=0)
+    freqs = np.fft.rfftfreq(x.shape[0], d=1.0 / renderer.SAMPLE_RATE)
+    low_weight = 1.0 / (1.0 + (freqs / 1400.0) ** 2)
+    tilt = (float(warmth) - float(brightness)) * 0.5
+    gain = np.clip(1.0 + tilt * (2.0 * low_weight - 1.0), 0.45, 1.6)
+    shaped = np.fft.irfft(spectrum * (gain if x.ndim == 1 else gain[:, None]), n=x.shape[0], axis=0)
+    shaped *= peak / max(float(np.abs(shaped).max()), 1e-9)
+    return shaped.astype(np.int16)
 
 
 def generate_texture_wav(fingerprint: dict, variation: int = 0) -> bytes:
@@ -147,4 +205,5 @@ def generate_texture_wav(fingerprint: dict, variation: int = 0) -> bytes:
     total_beats = TEXTURE_BARS * 4
     stems = [renderer.render_part(p, fp["tempo_bpm"], total_beats) for p in parts]
     mix = renderer.mix_stems(stems)
+    mix = shape_tone(mix, fp["warmth"], fp["brightness"])
     return renderer.to_wav_bytes(mix)

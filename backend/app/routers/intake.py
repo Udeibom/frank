@@ -120,18 +120,19 @@ async def _counted_for_the_song(project_id: str, content: dict) -> dict:
         return content
 
 
-async def _record_hum_start(project_id: str, version_id: str) -> None:
+async def _record_hum_start(project_id: str, version_id: str, hints: dict | None = None) -> None:
     try:
         latest = await feel_db.get_latest_fingerprint(project_id)
         base = dict((latest or {}).get("fingerprint") or {})
         start = {"kind": "hum", "source_id": version_id}
-        if fp_utils.approved_start(base) == start:
+        safe = merge_svc.without_conflicts(base, hints or {})
+        merged = fp_utils.with_approved_start({**base, **safe}, start)
+        if merged == base:
             return
-        saved = await feel_db.save_fingerprint(
-            project_id, fp_utils.with_approved_start(base, start), (latest or {}).get("conversation_summary")
-        )
+        summary = fp_utils.conversation_summary((latest or {}).get("conversation_summary"), safe)
+        saved = await feel_db.save_fingerprint(project_id, merged, summary)
         await projects_db.update_project_active_state(project_id, {"active_fingerprint_id": saved["id"]})
-    except Exception:  # noqa: BLE001
+    except Exception:
         log.warning("could not record the hum as the beat's start", exc_info=True)
 
 
@@ -162,13 +163,25 @@ async def confirm_melody(project_id: str, version_id: str) -> ConfirmMelodyRespo
     except ValidationError as exc:
         raise HTTPException(status_code=400, detail="That tune can't be saved right now.") from exc
 
+    try:
+        latest = await feel_db.get_latest_fingerprint(project_id)
+    except Exception:
+        latest = None
+    settled = dict((latest or {}).get("fingerprint") or {})
+    raw_hints = fingerprint_hints(sketch, sketch.source_audio)
+    question = await _tune_question(project_id, raw_hints)
+    hints = merge_svc.without_conflicts(settled, raw_hints)
+    if "key" not in hints:
+        hints.pop("key_from_hum", None)
+
     # Saying yes twice is the same as saying it once.
     if found.content.get("confirmed"):
         await store.activate_facet_version(project_id, "melody", found.id)
-        await _record_hum_start(project_id, found.id)
+        await _record_hum_start(project_id, found.id, hints)
         return ConfirmMelodyResponse(
             version=FacetVersionResponse(**found.model_dump(), is_active=True),
-            fingerprint_hints=fingerprint_hints(sketch, sketch.source_audio),
+            fingerprint_hints=hints,
+            question=question,
         )
 
     try:
@@ -185,12 +198,11 @@ async def confirm_melody(project_id: str, version_id: str) -> ConfirmMelodyRespo
         )
     except VersionError as exc:
         raise HTTPException(status_code=400, detail="That tune can't be saved right now.") from exc
-    await _record_hum_start(project_id, confirmed.id)
-    hints = fingerprint_hints(sketch, sketch.source_audio)
+    await _record_hum_start(project_id, confirmed.id, hints)
     return ConfirmMelodyResponse(
         version=FacetVersionResponse(**confirmed.model_dump(), is_active=True),
         fingerprint_hints=hints,
-        question=await _tune_question(project_id, hints),
+        question=question,
     )
 
 
@@ -314,6 +326,8 @@ async def _read_lyrics(project_id: str, body: ReadLyricsRequest) -> ReadLyricsRe
         latest = await feel_db.get_latest_fingerprint(project_id)
         merged, filled, conflicts = merge_svc.merge_fingerprint((latest or {}).get("fingerprint"), hints)
         conflict_q = merge_svc.conflict_question(conflicts, "words")
+        if conflicts:
+            filled = []
     asked = conflict_q or reading.question
 
     based_on = {"lyrics_fingerprint": reading.based_on, "truncated": reading.truncated}
@@ -329,9 +343,11 @@ async def _read_lyrics(project_id: str, body: ReadLyricsRequest) -> ReadLyricsRe
     )
 
     # The suggested direction is a bonus. If saving it fails, the reading itself still succeeded.
-    if filled and merged is not None:
+    if filled and not conflicts and merged is not None:
         try:
-            saved = await feel_db.save_fingerprint(project_id, merged, (latest or {}).get("conversation_summary"))
+            safe = merge_svc.without_conflicts((latest or {}).get("fingerprint"), hints)
+            summary = fp_utils.conversation_summary((latest or {}).get("conversation_summary"), safe)
+            saved = await feel_db.save_fingerprint(project_id, merged, summary)
             await projects_db.update_project_active_state(project_id, {"active_fingerprint_id": saved["id"]})
         except Exception as exc:  # noqa: BLE001
             log.warning("could not save the direction suggested by the words: %s", type(exc).__name__)
@@ -390,9 +406,13 @@ async def _from_description(project_id: str, text: str, source: str, audio_url: 
         latest = await feel_db.get_latest_fingerprint(project_id)
         merged, filled, conflicts = merge_svc.merge_fingerprint((latest or {}).get("fingerprint"), reading["hints"])
         asked = merge_svc.conflict_question(conflicts, "words") or asked
+        if conflicts:
+            filled = []
         if filled:
             try:
-                saved = await feel_db.save_fingerprint(project_id, merged, (latest or {}).get("conversation_summary"))
+                safe = merge_svc.without_conflicts((latest or {}).get("fingerprint"), reading["hints"])
+                summary = fp_utils.conversation_summary((latest or {}).get("conversation_summary"), safe)
+                saved = await feel_db.save_fingerprint(project_id, merged, summary)
                 await projects_db.update_project_active_state(project_id, {"active_fingerprint_id": saved["id"]})
             except Exception as exc:  # noqa: BLE001
                 log.warning("could not save the direction from the description: %s", type(exc).__name__)
@@ -482,15 +502,16 @@ async def _fill_hints(project_id: str, hints: dict) -> list[str]:
     if not hints:
         return []
     latest = await feel_db.get_latest_fingerprint(project_id)
-    merged, filled, _ = merge_svc.merge_fingerprint((latest or {}).get("fingerprint"), hints)
-    if filled:
+    merged, filled, conflicts = merge_svc.merge_fingerprint((latest or {}).get("fingerprint"), hints)
+    if filled and not conflicts:
         try:
-            saved = await feel_db.save_fingerprint(project_id, merged, (latest or {}).get("conversation_summary"))
+            summary = fp_utils.conversation_summary((latest or {}).get("conversation_summary"), merge_svc.without_conflicts((latest or {}).get("fingerprint"), hints))
+            saved = await feel_db.save_fingerprint(project_id, merged, summary)
             await projects_db.update_project_active_state(project_id, {"active_fingerprint_id": saved["id"]})
-        except Exception as exc:  # noqa: BLE001
-            log.warning("could not save hints: %s", type(exc).__name__)
+        except Exception:
+            log.warning("could not save hints", exc_info=True)
             return []
-    return filled
+    return [] if conflicts else filled
 
 
 IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif", "image/heic", "image/heif"}

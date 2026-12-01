@@ -123,19 +123,20 @@ def treat_part(name: str, audio: np.ndarray, bpm: float) -> np.ndarray:
     return _pan(y.astype(np.float32), strip.pan)
 
 
-def treat_song(song: np.ndarray) -> np.ndarray:
+def treat_song(song: np.ndarray, ceiling_db: float | None = None) -> np.ndarray:
     """A light glue pass over the whole song, then a ceiling. Same shape and scale in and out."""
     if song.size == 0:
         return song
     from pedalboard import Compressor, Limiter, Pedalboard
 
+    ceiling_db = CEILING_DB if ceiling_db is None else float(ceiling_db)
     board = Pedalboard([
         Compressor(threshold_db=-14, ratio=1.8, attack_ms=30, release_ms=200),
-        Limiter(threshold_db=CEILING_DB, release_ms=120),
+        Limiter(threshold_db=ceiling_db, release_ms=120),
     ])
     process_in_place(board, song)
     # The limiter reacts a moment after a sudden peak, so a rare sample can get past it. Hold the ceiling.
-    ceiling = 32768.0 * 10.0 ** (CEILING_DB / 20.0)
+    ceiling = 32768.0 * 10.0 ** (ceiling_db / 20.0)
     np.clip(song, -ceiling, ceiling, out=song)
     return song
 

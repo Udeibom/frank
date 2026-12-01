@@ -19,7 +19,12 @@ import { DirectionCard, directionTrack } from "@/components/studio/DirectionCard
 import { rankedDirections } from "@/lib/api/organs"
 import { HumIntake } from "@/components/studio/HumIntake"
 import { RhythmIntake } from "@/components/studio/RhythmIntake"
-import { sendFeelMessage, generateTexture, saveFingerprint, getFingerprint, getTextureWaveform, type TextureJobResult } from "@/lib/api/feel"
+import {
+  sendFeelMessage, generateTexture, saveFingerprint, getFingerprint, getTextureWaveform,
+  feelConversationSummary, feelErrorDetail, feelJobFailureMessage, feelQuestionPending,
+  feelWaveformFailureMessage, mergeFeelFingerprint, type TextureJobResult,
+} from "@/lib/api/feel"
+import { getRoomHistory } from "@/lib/api/conversation"
 import { pollJob } from "@/lib/api/jobs"
 import { useProjectStore } from "@/store/project"
 import { useSongStore } from "@/store/song"
@@ -53,14 +58,17 @@ export default function FeelingPage() {
   const [suggestedId, setSuggestedId] = useState<string | null>(null)
   // The direction just kept in this visit, before the shared song record has caught up.
   const [keptHere, setKeptHere] = useState<string | null>(null)
+  const [storedKeptId, setStoredKeptId] = useState<string | null>(null)
   const [lastWords, setLastWords] = useState<string | null>(null)
   const [stageText, setStageText] = useState("")
 
   // The evolving fingerprint and conversation history (read at send time)
   const fingerprintRef = useRef<Partial<MusicalFingerprint>>({})
+  const fingerprintIdRef = useRef<string | null>(null)
   const historyRef = useRef<ConversationMessage[]>([])
   const summaryRef = useRef<string>("")
   const lastTextureIdRef = useRef<string | null>(null)
+  const pendingQuestionRef = useRef<string | null>(null)
 
   const [closestId, setClosestId] = useState<string | null>(null)
   const readyCount = directions.filter((x) => x.status === "ready").length
@@ -70,35 +78,44 @@ export default function FeelingPage() {
       .then((r) => setClosestId(r.words.length ? r.ranked[0]?.texture_id ?? null : null))
       .catch(() => setClosestId(null))
   }, [projectId, readyCount])
-  const keptId = keptHere ?? ((record?.fingerprint as { reference_texture_id?: string } | null)?.reference_texture_id ?? null)
+  const keptId = keptHere ?? storedKeptId ?? ((record?.fingerprint as { reference_texture_id?: string } | null)?.reference_texture_id ?? null)
   const making = directions.some((d) => d.status === "making")
   const ready = directions.filter((d) => d.status === "ready")
 
-  // Opening: load any existing fingerprint (return visit) or greet fresh.
   useEffect(() => {
     void useDirections.getState().load(projectId)
-    getFingerprint(projectId)
-      .then((existing) => {
-        if (existing && existing.fingerprint) {
-          fingerprintRef.current = existing.fingerprint
-          summaryRef.current = existing.conversation_summary ?? ""
+    Promise.all([
+      getFingerprint(projectId).catch(() => null),
+      getRoomHistory(projectId, "feel").catch(() => []),
+    ]).then(([existing, stored]) => {
+      let opening: ChatTurn | null = null
+      if (existing?.fingerprint) {
+        fingerprintRef.current = existing.fingerprint
+        fingerprintIdRef.current = existing.id
+        summaryRef.current = existing.conversation_summary ?? ""
+        if (existing.fingerprint.reference_texture_id) {
+          lastTextureIdRef.current = existing.fingerprint.reference_texture_id
+          setStoredKeptId(existing.fingerprint.reference_texture_id)
+        }
+        if (!stored.length) {
           const recap = existing.conversation_summary
             ? ` Last time we landed on something like: "${existing.conversation_summary}".`
             : ""
-          setTurns([
-            {
-              id: crypto.randomUUID(),
-              role: "assistant",
-              content: `Welcome back.${recap} Want to keep going from here, or try something different?`,
-            },
-          ])
-        } else {
-          setTurns([{ id: crypto.randomUUID(), role: "assistant", content: GREETING }])
+          opening = {
+            id: crypto.randomUUID(),
+            role: "assistant",
+            content: `Welcome back.${recap} Want to keep going from here, or try something different?`,
+          }
         }
-      })
-      .catch(() => {
-        setTurns([{ id: crypto.randomUUID(), role: "assistant", content: GREETING }])
-      })
+      }
+      if (stored.length) {
+        const restored: ChatTurn[] = stored.map((t) => ({ id: crypto.randomUUID(), role: t.role, content: t.content }))
+        setTurns(restored)
+        historyRef.current = restored.map(({ role, content }) => ({ role, content }))
+        return
+      }
+      setTurns([opening ?? { id: crypto.randomUUID(), role: "assistant", content: GREETING }])
+    })
   }, [projectId])
 
   function say(content: string, actionBlock?: React.ReactNode) {
@@ -107,43 +124,42 @@ export default function FeelingPage() {
     if (content) historyRef.current.push({ role: "assistant", content })
   }
 
-  // Merge a fingerprint update, concatenating list fields rather than replacing.
   function mergeFingerprint(update: Partial<MusicalFingerprint>) {
-    const prev = fingerprintRef.current
-    const merged: Partial<MusicalFingerprint> = { ...prev, ...update }
-    // Preserve accumulated list hints instead of clobbering them
-    for (const key of ["genre_proximity", "instrumentation_hints"] as const) {
-      const prevList = (prev[key] as string[] | undefined) ?? []
-      const nextList = (update[key] as string[] | undefined) ?? []
-      if (prevList.length || nextList.length) {
-        merged[key] = Array.from(new Set([...prevList, ...nextList]))
-      }
-    }
-    fingerprintRef.current = merged
+    fingerprintRef.current = mergeFeelFingerprint(fingerprintRef.current, update)
   }
 
-  async function runTextureGeneration() {
+  async function runTextureGeneration(newVariation: boolean = false) {
     const tempId = startMaking()
-    // What this direction is, in plain words, from what Frank knew when he made it.
     const note = plainSound(fingerprintRef.current) || undefined
     try {
-      const { job_id } = await generateTexture(projectId, fingerprintRef.current)
+      if (!fingerprintIdRef.current) {
+        const saved = await saveFingerprint(
+          projectId, fingerprintRef.current as MusicalFingerprint, summaryRef.current,
+        )
+        fingerprintIdRef.current = saved.id
+      }
+      const { job_id } = await generateTexture(
+        projectId, fingerprintRef.current, fingerprintIdRef.current, newVariation,
+      )
       const result = await pollJob(job_id)
+      if (result.status === "failed") throw new Error(feelJobFailureMessage(result.error))
       const payload = result.result as TextureJobResult | null
-      if (!payload?.audio_url || !payload.texture_id) throw new Error("no sound came back")
+      if (!payload?.audio_url || !payload.texture_id) throw new Error(feelJobFailureMessage())
+      if (payload.fingerprint_id) fingerprintIdRef.current = payload.fingerprint_id
       const id = payload.texture_id
       lastTextureIdRef.current = id
       finishMaking(tempId, { id, url: payload.audio_url, waveform: payload.waveform ?? null, note, seed: payload.seed })
       if (!payload.waveform) {
         getTextureWaveform(projectId, id)
           .then((points) => setWaveform(id, points))
-          .catch(() => setWaveform(id, []))
+          .catch((err) => {
+            setWaveform(id, [])
+            say(feelWaveformFailureMessage(feelErrorDetail(err, "")))
+          })
       }
       const made = useDirections.getState().directions.find((d) => d.id === id)
       if (made) {
-        // Arrives playing, in time with whatever was playing before.
         void play(directionTrack(made), { keepPosition: true })
-        // Frank's own sentence just before this already said what it is; this line is the record of the change.
         say(
           "",
           <ChangeLine material="feel" actions={[{ label: "Hear it", onClick: () => void play(directionTrack(made), { keepPosition: true }), ariaLabel: `Hear Direction ${made.number}` }]}>
@@ -151,9 +167,9 @@ export default function FeelingPage() {
           </ChangeLine>,
         )
       }
-    } catch {
+    } catch (err) {
       failMaking(tempId)
-      say("I couldn't find that sound just now. Want me to try again?")
+      say(feelErrorDetail(err, feelJobFailureMessage()))
     }
   }
 
@@ -164,29 +180,40 @@ export default function FeelingPage() {
     setIsThinking(true)
 
     try {
-      const res = await sendFeelMessage(projectId, message, fingerprintRef.current, historyRef.current.slice(0, -1))
-
-      // Merge the fingerprint update (list fields accumulate, not clobber)
+      const res = await sendFeelMessage(
+        projectId, message, fingerprintRef.current, historyRef.current.slice(0, -1),
+        lastTextureIdRef.current ?? undefined,
+      )
       mergeFingerprint(res.fingerprint_update)
+      if (res.fingerprint_id) fingerprintIdRef.current = res.fingerprint_id
+      pendingQuestionRef.current = null
 
       setTurns((t) => [...t, { id: crypto.randomUUID(), role: "assistant", content: res.message }])
       historyRef.current.push({ role: "assistant", content: res.message })
-      summaryRef.current = res.message
 
-      // Act on the two possible Feeling actions
       const wantsTexture = res.actions.some((a) => a.type === "generate_texture")
       const approved = res.actions.some((a) => a.type === "approve_direction")
-      if (approved) setSuggestedId(lastTextureIdRef.current)
+      const approvedId = res.approved_texture_id ?? lastTextureIdRef.current
+      summaryRef.current = feelConversationSummary(
+        summaryRef.current, res.fingerprint_update, approved && approvedId ? `Direction ${approvedId}` : null,
+      )
+      if (approved && approvedId) {
+        setSuggestedId(approvedId)
+        setKeptHere(approvedId)
+        setStoredKeptId(approvedId)
+        lastTextureIdRef.current = approvedId
+        void refresh(projectId)
+      }
 
       if (wantsTexture) {
         setIsThinking(false)
-        await runTextureGeneration()
+        await runTextureGeneration(Boolean(res.new_variation))
         return
       }
-    } catch {
+    } catch (err) {
       setTurns((t) => [
         ...t,
-        { id: crypto.randomUUID(), role: "assistant", content: "I lost the connection for a moment. Could you send that again?" },
+        { id: crypto.randomUUID(), role: "assistant", content: feelErrorDetail(err, "I lost the connection for a moment. Could you send that again?") },
       ])
     } finally {
       setIsThinking(false)
@@ -197,60 +224,107 @@ export default function FeelingPage() {
     say(content)
   }
 
-  function handleTuneConfirmed(info: { hints: Partial<MusicalFingerprint>; description: string; versionId: string; unsureAbout: string[] }) {
-    // The song now has a tune: let the rest of the studio (the strip) know.
+  async function handleTuneConfirmed(info: {
+    hints: Partial<MusicalFingerprint>
+    description: string
+    versionId: string
+    unsureAbout: string[]
+    question?: string | null
+  }) {
     refresh(projectId).catch(() => {})
-    // Only what Frank is confident about arrives here; nothing is filled in with a default.
     mergeFingerprint(info.hints)
-    fingerprintRef.current = { ...fingerprintRef.current, approved_start: { kind: "hum", source_id: info.versionId } }
-    // One question at a time, the more important first. Never a list of things Frank is unsure about.
-    const question = info.unsureAbout.includes("mood")
-      ? " Does it feel bright and lifting to you, or heavier and deeper?"
-      : info.unsureAbout.includes("speed")
-        ? " Should it move along with a bit of push, or stay slow and easy?"
-        : ""
-    sayAsFrank(`Lovely, I'll build around your tune.${question} While you think, let me play you a first sound.`)
+    fingerprintRef.current = {
+      ...fingerprintRef.current,
+      approved_start: { kind: "hum", source_id: info.versionId },
+    }
+    summaryRef.current = feelConversationSummary(summaryRef.current, info.hints)
+    try {
+      const saved = await getFingerprint(projectId)
+      if (saved) {
+        fingerprintIdRef.current = saved.id
+        summaryRef.current = saved.conversation_summary ?? summaryRef.current
+        if (saved.fingerprint.approved_start) {
+          fingerprintRef.current = { ...fingerprintRef.current, approved_start: saved.fingerprint.approved_start }
+        }
+      }
+    } catch {}
+    const question = feelQuestionPending(info.question) ? info.question?.trim() ?? null : null
+    if (question) {
+      pendingQuestionRef.current = question
+      sayAsFrank("Lovely, I'll build around your tune.")
+      return
+    }
+    sayAsFrank("Lovely, I'll build around your tune. Let me play you a first sound.")
     void runTextureGeneration()
   }
 
-  function handleTuneRejected(versionId: string) {
+  async function handleTuneRejected(versionId: string) {
     const start = fingerprintRef.current.approved_start
     if (start?.kind !== "hum" || start.source_id !== versionId) return
     const next = { ...fingerprintRef.current }
     delete next.approved_start
     fingerprintRef.current = next
+    pendingQuestionRef.current = null
+    try {
+      const saved = await saveFingerprint(projectId, next as MusicalFingerprint, summaryRef.current)
+      fingerprintIdRef.current = saved.id
+    } catch {}
   }
 
-  function handleRhythmConfirmed(hints: Partial<MusicalFingerprint>) {
+  async function handleRhythmConfirmed(hints: Partial<MusicalFingerprint>) {
     const clean = Object.fromEntries(Object.entries(hints).filter(([, v]) => v !== undefined)) as Partial<MusicalFingerprint>
+    const settled = fingerprintRef.current.tempo_bpm
+    const tapped = clean.tempo_bpm
+    if (settled !== null && settled !== undefined && tapped !== null && tapped !== undefined &&
+        Math.abs(Number(settled) - Number(tapped)) > 0.4) {
+      const question = "Your rhythm moves at a different pace from the sound we settled on. Which should lead the song: what you tapped, what we have so far, or both?"
+      pendingQuestionRef.current = question
+      sayAsFrank(question)
+      return
+    }
     mergeFingerprint(clean)
-    sayAsFrank("Lovely, I'll build the drums around your rhythm. While you think, let me play you a first sound.")
+    summaryRef.current = feelConversationSummary(summaryRef.current, clean)
+    try {
+      const saved = await saveFingerprint(projectId, fingerprintRef.current as MusicalFingerprint, summaryRef.current)
+      fingerprintIdRef.current = saved.id
+    } catch (err) {
+      const detail = feelErrorDetail(err, "")
+      if (detail) say(detail)
+    }
+    sayAsFrank("Lovely, I'll build the drums around your rhythm. Let me play you a first sound.")
     void runTextureGeneration()
   }
 
   async function keepDirection(d: Direction) {
-    // Lock in the direction the person chose as the reference for the feeling.
     const approved_start = d.seed
       ? { kind: "direction" as const, source_id: d.id, direction: d.seed }
       : { kind: "direction" as const, source_id: d.id }
-    fingerprintRef.current = {
-      ...fingerprintRef.current,
+    const update: Partial<MusicalFingerprint> = {
       reference_texture_id: d.id,
       texture_palette: d.seed?.palette ?? fingerprintRef.current.texture_palette,
       approved_start,
     }
+    fingerprintRef.current = { ...fingerprintRef.current, ...update }
+    summaryRef.current = feelConversationSummary(summaryRef.current, update, `Direction ${d.number}`)
     try {
-      const saved = await saveFingerprint(projectId, fingerprintRef.current as MusicalFingerprint, summaryRef.current)
+      const saved = await saveFingerprint(
+        projectId, fingerprintRef.current as MusicalFingerprint, summaryRef.current, true,
+      )
+      fingerprintIdRef.current = saved.id
+      lastTextureIdRef.current = d.id
+      pendingQuestionRef.current = null
       updateActiveState({ active_fingerprint_id: saved.id })
       setKeptHere(d.id)
+      setStoredKeptId(d.id)
       setSuggestedId(null)
       void loadSong(projectId)
+      void refresh(projectId)
       say(
         "Locked in. Whenever you're ready, we can take this feeling into the Music room.",
         <ChangeLine material="feel">Feeling kept: Direction {d.number}</ChangeLine>,
       )
-    } catch {
-      say("I couldn't save that direction just now. Want to try keeping it again?")
+    } catch (err) {
+      say(feelErrorDetail(err, "I couldn't save that direction just now. Want to try keeping it again?"))
     }
   }
 

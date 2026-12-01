@@ -236,7 +236,7 @@ def test_a_texture_keeps_the_exact_direction_that_was_played():
     assert seed["palette"] == texture.palette_for(fp)
     assert seed["layers"] == ["keys", "pad", "drums", "arp"]
     assert seed["harmony"]["degrees"]
-    assert seed["fingerprint"]["density"] == 0.45
+    assert seed["fingerprint"]["density"] == fp_utils.normalize(fp)["density"]
     assert seed["fingerprint"]["texture_palette"] == seed["palette"]
 
 

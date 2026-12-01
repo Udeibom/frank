@@ -7,12 +7,12 @@
  * fader or a number. Changes go through the same typed beat operations Frank uses.
  */
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Pencil } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { ChoiceMenu, type Choice } from "@/components/ui/choice-menu"
 import { PART_NAMES } from "@/lib/api/finish"
-import { isBeatCellStaged, isBeatSectionStaged, projectedLayers, stagedSectionLabel, type StagedBeatEdit } from "@/lib/beatEdits"
+import { isBeatCellStaged, isBeatSectionStaged, projectedLayers, sectionInScope, stagedSectionLabel, type BeatWhere, type StagedBeatEdit } from "@/lib/beatEdits"
 import type { BeatOperation, BeatSection } from "@/lib/api/beat"
 
 /** The order parts are listed in (backend generation/ops.py PARTS). */
@@ -26,16 +26,17 @@ interface ArrangementProps {
   progress: number | null
   busy: boolean
   /** The cell or section being changed right now, to show where the work is. */
-  working: { section: number; part?: string } | null
+  working: BeatWhere | null
   onPlayFrom: (sectionPosition: number) => void
   stagedEdits: StagedBeatEdit[]
-  onStageEdit: (ops: BeatOperation[], where: { section: number; part?: string }, saying: string) => void
+  onStageEdit: (ops: BeatOperation[], where: BeatWhere, saying: string) => void
   onStageRename: (sectionIndex: number, label: string, saying: string) => void
 }
 
 /** "the first verse", "the chorus": how a person would say which section. */
 export function sectionWords(sections: BeatSection[], i: number): string {
   const s = sections[i]
+  if (!s) return "the song"
   const same = sections.filter((x) => x.name === s.name)
   const word = (s.label || s.name).toLowerCase()
   if (same.length === 1) return `the ${word}`
@@ -46,6 +47,10 @@ export function sectionWords(sections: BeatSection[], i: number): string {
 export function Arrangement({ sections, progress, busy, working, onPlayFrom, stagedEdits, onStageEdit, onStageRename }: ArrangementProps) {
   const [renaming, setRenaming] = useState<number | null>(null)
   const [draft, setDraft] = useState("")
+
+  useEffect(() => {
+    setRenaming(null)
+  }, [sections.length])
 
   const layers = projectedLayers(sections, stagedEdits)
   const parts = PART_ORDER.filter((p) =>
@@ -235,7 +240,7 @@ function PartRow({
   layers: string[][]
   playingIndex: number
   busy: boolean
-  working: { section: number; part?: string } | null
+  working: BeatWhere | null
   stagedEdits: StagedBeatEdit[]
   choices: (part: string, i: number, plays: boolean) => Choice[]
 }) {
@@ -245,7 +250,7 @@ function PartRow({
       <div className="flex items-center pr-2 text-sm text-ink-2">{name}</div>
       {sections.map((s, i) => {
         const plays = layers[i].includes(part)
-        const here = working && working.section === i && (!working.part || working.part === part)
+        const here = working && sectionInScope(working.section, i) && (!working.part || working.part === part)
         const staged = isBeatCellStaged(stagedEdits, i, part)
         return (
           <ChoiceMenu

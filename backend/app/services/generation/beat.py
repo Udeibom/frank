@@ -73,9 +73,49 @@ PART_GAIN = {
 
 LEAD_GAIN = 1.1              # the person's own tune sits a little in front of the other parts
 PEAK_TARGET = 0.89
-ENGINE_VERSION = 8          # bumps when a change would make an old beat sound different if re-rendered
+ENGINE_VERSION = 9          # bumps when a change would make an old beat sound different if re-rendered
 FADE_OUT_SECONDS = 1.5
 EQ_MIN_DB = 0.25
+
+
+def render_profile() -> dict:
+    """The sound settings a version is rendered with. Recorded with each version so old beats stay the same."""
+    return {
+        "engine": ENGINE_VERSION,
+        "mix_chain": True,
+        "tail_seconds": float(TAIL_SECONDS),
+        "fade_out_seconds": float(FADE_OUT_SECONDS),
+        "peak_target": float(PEAK_TARGET),
+        "lead_gain": float(LEAD_GAIN),
+        "ceiling_db": float(polish.CEILING_DB),
+    }
+
+
+def profile_from_params(params: dict | None) -> dict:
+    """Saved render settings, with safe current defaults for beats saved before they existed."""
+    out = render_profile()
+    saved = (params or {}).get("render_profile")
+    if not isinstance(saved, dict):
+        saved = {}
+    for key, default, low, high in (
+        ("tail_seconds", TAIL_SECONDS, 0.0, 5.0),
+        ("fade_out_seconds", FADE_OUT_SECONDS, 0.0, 5.0),
+        ("peak_target", PEAK_TARGET, 0.1, 1.0),
+        ("lead_gain", LEAD_GAIN, 0.1, 3.0),
+        ("ceiling_db", polish.CEILING_DB, -12.0, 0.0),
+    ):
+        value = saved.get(key, (params or {}).get(key, default))
+        try:
+            out[key] = max(low, min(high, float(value)))
+        except (TypeError, ValueError, OverflowError):
+            pass
+    if "mix_chain" in saved or "mix_chain" in (params or {}):
+        out["mix_chain"] = bool(saved.get("mix_chain", (params or {}).get("mix_chain")))
+    try:
+        out["engine"] = max(0, int(saved.get("engine", (params or {}).get("engine", ENGINE_VERSION))))
+    except (TypeError, ValueError, OverflowError):
+        pass
+    return out
 
 
 @dataclass
@@ -347,12 +387,15 @@ def progression_for(progressions: dict[str, dict], s: "SectionPlan") -> dict:
 
 
 def plan_contexts(
-    sections: list[SectionPlan], fp: dict, seed: int, lead: Optional[lead_mod.Lead] = None
+    sections: list[SectionPlan], fp: dict, seed: int, lead: Optional[lead_mod.Lead] = None,
+    profile: dict | None = None,
 ) -> tuple[StyleChoice, list[composer.SectionContext], dict[str, dict]]:
     """
     Everything the composer needs per section: the style, where it sits in the song, and the chord
     progression for each kind of section (a verse keeps the same chords every time it comes back).
     """
+    profile = profile or render_profile()
+    engine = int(profile.get("engine", ENGINE_VERSION))
     start = fp_utils.approved_start(fp)
     direction = start.get("direction") if start and start.get("kind") == "direction" else None
     style_fp = fp
@@ -390,6 +433,9 @@ def plan_contexts(
             options = theory.PROGRESSIONS[theory.choose_progression_family(mode, fp["energy_level"], fp["tempo_feel"])]
             order = chord_tables.ranked(options, style.name, s.name, mode)
             if order:
+                if s.name != "outro" and engine >= 9:
+                    rotation = derive_seed(seed, "progression", s.uid if s.uid is not None else s.index) % len(order)
+                    order = order[rotation:] + order[:rotation]
                 variant = next((i for i in order if tuple(options[i]) not in used_loops), variant)
             used_loops.add(tuple(options[variant % len(options)]))
             progressions[s.name] = theory.build_progression(
@@ -465,7 +511,26 @@ def _tone_tilt(audio: np.ndarray, fp: dict) -> np.ndarray:
     return audio
 
 
-def _render_section(synth, s: SectionPlan, ctx, progression: dict, bpm: float, length: int, mix_chain: bool) -> tuple[np.ndarray, float]:
+def _stem_length(name: str, rendered: int, length: int) -> int:
+    return min(rendered, length) if name in ("riser", "sweep") else rendered
+
+
+def _part_stem(
+    synth, part, bpm: float, total_beats: float, length: int, mix_chain: bool, profile: dict | None = None
+) -> np.ndarray:
+    """Render one part exactly as both the full beat and the separate parts use it."""
+    profile = profile or render_profile()
+    stem = synth.render(part, bpm, total_beats, float(profile["tail_seconds"]))
+    stem = stem[: _stem_length(part.name, stem.shape[0], length)]
+    if mix_chain:
+        stem = polish.treat_part(part.name, stem.astype(np.float32), bpm)
+    return stem
+
+
+def _render_section(
+    synth, s: SectionPlan, ctx, progression: dict, bpm: float, length: int, mix_chain: bool,
+    profile: dict | None = None,
+) -> tuple[np.ndarray, float]:
     """
     One section's audio (float32, its bars plus the ringing tail), set to the loudness its job in the song asks
     for. Also returns that gain, so the song's parts can later be rendered one at a time at the same level.
@@ -473,13 +538,12 @@ def _render_section(synth, s: SectionPlan, ctx, progression: dict, bpm: float, l
     parts = composer.compose_section(
         section=s.name, progression=progression, bars=s.bars, energy=s.energy, density=s.density, layers=s.layers, ctx=ctx,
     )
-    acc = np.zeros((length + int(TAIL_SECONDS * SAMPLE_RATE), 2), dtype=np.float32)
+    profile = profile or render_profile()
+    acc = np.zeros((length + int(float(profile["tail_seconds"]) * SAMPLE_RATE), 2), dtype=np.float32)
     for part in parts:
-        stem = synth.render(part, bpm, s.bars * 4)
-        if mix_chain:
-            stem = polish.treat_part(part.name, stem.astype(np.float32), bpm)
+        stem = _part_stem(synth, part, bpm, s.bars * 4, length, mix_chain, profile)
         n = min(stem.shape[0], acc.shape[0])
-        gain = LEAD_GAIN if part.lead else PART_GAIN.get(part.name, 0.7)
+        gain = float(profile["lead_gain"]) if part.lead else PART_GAIN.get(part.name, 0.7)
         acc[:n] += stem[:n].astype(np.float32) * gain
         del stem
     body = acc[:length]
@@ -492,27 +556,33 @@ def _render_section(synth, s: SectionPlan, ctx, progression: dict, bpm: float, l
     return acc, gain
 
 
-def _finish(song: np.ndarray, fp: dict, mix_chain: bool, song_gain: Optional[float], report: Optional[dict]) -> np.ndarray:
-    """Tone, glue, one level for the whole song, fade, int16. A preview passes the full song's gain so it plays at the same level."""
+def _finish(
+    song: np.ndarray, fp: dict, mix_chain: bool, song_gain: Optional[float], report: Optional[dict],
+    fade_end: Optional[int] = None, profile: dict | None = None,
+) -> np.ndarray:
+    """Tone, glue, one level for the whole song, fade the ending (not its ring-out), int16."""
+    profile = profile or render_profile()
     song = _tone_tilt(song, fp)
     if mix_chain:
-        song = polish.treat_song(song)
+        ceiling_db = float(profile["ceiling_db"])
+        song = polish.treat_song(song) if ceiling_db == polish.CEILING_DB else polish.treat_song(song, ceiling_db)
     if song_gain is None:
         peak = float(np.abs(song).max())
-        song_gain = (PEAK_TARGET * 32767.0) / peak if peak > 0 else 1.0
+        song_gain = (float(profile["peak_target"]) * 32767.0) / peak if peak > 0 else 1.0
     song *= np.float32(song_gain)
     if report is not None:
         report["song_gain"] = float(song_gain)
-    fade = min(int(FADE_OUT_SECONDS * SAMPLE_RATE), song.shape[0])
+    end = song.shape[0] if fade_end is None else max(0, min(fade_end, song.shape[0]))
+    fade = min(int(float(profile["fade_out_seconds"]) * SAMPLE_RATE), end)
     if fade > 0:
-        song[-fade:] *= np.linspace(1.0, 0.0, fade, dtype=np.float32)[:, None]
+        song[end - fade:end] *= np.linspace(1.0, 0.0, fade, dtype=np.float32)[:, None]
     np.clip(song, -32768, 32767, out=song)
     return song.astype(np.int16)
 
 
 def render_song(
-    sections: list[SectionPlan], fp: dict, seed: Optional[int] = None, mix_chain: bool = True,
-    lead: Optional[lead_mod.Lead] = None, report: Optional[dict] = None,
+    sections: list[SectionPlan], fp: dict, seed: Optional[int] = None, mix_chain: bool | None = None,
+    lead: Optional[lead_mod.Lead] = None, report: Optional[dict] = None, profile: dict | None = None,
 ) -> tuple[list[np.ndarray], np.ndarray]:
     """
     Render the whole song. Returns (per_section_audio, full_audio), both int16 stereo.
@@ -523,33 +593,39 @@ def render_song(
     if not sections:
         empty = np.zeros((0, 2), dtype=np.int16)
         return [], empty
+    profile = profile or render_profile()
+    if mix_chain is None:
+        mix_chain = bool(profile["mix_chain"])
     seed = default_seed(fp) if seed is None else seed
     bpm = float(fp["tempo_bpm"])
     spans = section_spans(sections, bpm)
-    tail = int(TAIL_SECONDS * SAMPLE_RATE)
+    tail = int(float(profile["tail_seconds"]) * SAMPLE_RATE)
     song = np.zeros((spans[-1][1] + tail, 2), dtype=np.float32)
-    _, contexts, progressions = plan_contexts(sections, fp, seed, lead)
+    _, contexts, progressions = plan_contexts(sections, fp, seed, lead, profile)
     gains: list[float] = []
     with SynthSession() as synth:
         for s, ctx, (start, end) in zip(sections, contexts, spans):
-            acc, gain = _render_section(synth, s, ctx, progression_for(progressions, s), bpm, end - start, mix_chain)
+            acc, gain = _render_section(synth, s, ctx, progression_for(progressions, s), bpm, end - start, mix_chain, profile)
             gains.append(gain)
             song[start : start + acc.shape[0]] += acc            # the tail rings over the next section
             del acc
     if report is not None:
         report["section_gains"] = [round(g, 6) for g in gains]
-    full = _finish(song, fp, mix_chain, None, report)
+    full = _finish(song, fp, mix_chain, None, report, fade_end=spans[-1][1], profile=profile)
     del song
     per_section = [full[a:b] for a, b in spans]      # views, not copies: callers only read them
     return per_section, full
 
 
-def score_of(sections: list[SectionPlan], fp: dict, seed: int, lead: Optional[lead_mod.Lead] = None) -> dict[tuple, tuple]:
+def score_of(
+    sections: list[SectionPlan], fp: dict, seed: int, lead: Optional[lead_mod.Lead] = None,
+    profile: dict | None = None,
+) -> dict[tuple, tuple]:
     """
     Every note the song would play, per (section uid, part): (sound, notes). Composition only, no synthesis, so it
     is cheap. Two plans with the same score sound the same; an edit that leaves it unchanged changed nothing.
     """
-    _, contexts, progressions = plan_contexts(sections, fp, seed, lead)
+    _, contexts, progressions = plan_contexts(sections, fp, seed, lead, profile)
     out: dict[tuple, tuple] = {}
     for s, ctx in zip(sections, contexts):
         parts = composer.compose_section(
@@ -566,7 +642,7 @@ PREVIEW_GAP_SECONDS = 0.6
 
 def render_excerpt(
     sections: list[SectionPlan], indices: list[int], fp: dict, seed: int, lead: Optional[lead_mod.Lead] = None,
-    song_gain: Optional[float] = None, mix_chain: bool = True,
+    song_gain: Optional[float] = None, mix_chain: bool | None = None, profile: dict | None = None,
 ) -> np.ndarray:
     """
     A quick preview of some sections of a plan (song-engine requirement 7.4, refine-loop requirement 2.2). The whole
@@ -577,10 +653,13 @@ def render_excerpt(
     chosen = sorted({i for i in indices if 0 <= i < len(sections)})
     if not chosen:
         return np.zeros((0, 2), dtype=np.int16)
+    profile = profile or render_profile()
+    if mix_chain is None:
+        mix_chain = bool(profile["mix_chain"])
     bpm = float(fp["tempo_bpm"])
     spans = section_spans(sections, bpm)
-    tail = int(TAIL_SECONDS * SAMPLE_RATE)
-    _, contexts, progressions = plan_contexts(sections, fp, seed, lead)
+    tail = int(float(profile["tail_seconds"]) * SAMPLE_RATE)
+    _, contexts, progressions = plan_contexts(sections, fp, seed, lead, profile)
     runs: list[list[int]] = []
     for i in chosen:
         if runs and runs[-1][-1] == i - 1:
@@ -596,25 +675,26 @@ def render_excerpt(
             origin = spans[r[0]][0]
             for i in r:
                 start, end = spans[i]
-                acc, _ = _render_section(synth, sections[i], contexts[i], progression_for(progressions, sections[i]), bpm, end - start, mix_chain)
+                acc, _ = _render_section(synth, sections[i], contexts[i], progression_for(progressions, sections[i]), bpm, end - start, mix_chain, profile)
                 at = pos + start - origin
                 n = min(acc.shape[0], out.shape[0] - at)
                 out[at : at + n] += acc[:n]
                 del acc
             pos += spans[r[-1]][1] - origin + tail + gap
-    return _finish(out, fp, mix_chain, song_gain, None)
+    return _finish(out, fp, mix_chain, song_gain, None, fade_end=pos - gap, profile=profile)
 
 
 def render_full_beat(
     fingerprint: dict, seed: Optional[int] = None, lead: Optional[lead_mod.Lead] = None,
     structure: Optional[dict] = None, report: Optional[dict] = None, min_seconds: float = 0.0,
+    profile: dict | None = None,
 ) -> tuple[list[SectionPlan], list[np.ndarray], np.ndarray]:
     """
     Full pipeline: plan the arrangement (from the words' structure when there is one), render the song.
     Returns (sections, per_section_audio, full_beat_audio). CPU-bound: call from a background job.
     """
     sections, fp = build_beat_plan(fingerprint, arrangement_from_structure(structure), lead=lead, min_seconds=min_seconds)
-    mixes, full = render_song(sections, fp, seed, lead=lead, report=report)
+    mixes, full = render_song(sections, fp, seed, lead=lead, report=report, profile=profile)
     return sections, mixes, full
 
 
@@ -678,10 +758,10 @@ def lead_info(sections: list[SectionPlan], lead: Optional[lead_mod.Lead], finger
 
 def rerender_all(
     sections: list[SectionPlan], fp: dict, seed: Optional[int] = None, lead: Optional[lead_mod.Lead] = None,
-    report: Optional[dict] = None,
+    report: Optional[dict] = None, profile: dict | None = None,
 ) -> tuple[list[np.ndarray], np.ndarray]:
     """Re-render every section after an edit. Returns (per_section_audio, full_beat_audio)."""
-    return render_song(sections, fp, seed, lead=lead, report=report)
+    return render_song(sections, fp, seed, lead=lead, report=report, profile=profile)
 
 
 # ── the song's parts, one at a time (finish-and-intent spec 11, requirement 1) ──
@@ -696,9 +776,12 @@ def part_family(name: str) -> str:
     return PART_FAMILY.get(name, name if name in FAMILIES else "extras")
 
 
-def families_in(sections: list[SectionPlan], fp: dict, seed: int, lead: Optional[lead_mod.Lead] = None) -> list[str]:
+def families_in(
+    sections: list[SectionPlan], fp: dict, seed: int, lead: Optional[lead_mod.Lead] = None,
+    profile: dict | None = None,
+) -> list[str]:
     """Which part families the song actually plays (composition only, cheap)."""
-    _, contexts, progressions = plan_contexts(sections, fp, seed, lead)
+    _, contexts, progressions = plan_contexts(sections, fp, seed, lead, profile)
     found: set[str] = set()
     for s, ctx in zip(sections, contexts):
         for p in composer.compose_section(s.name, progression_for(progressions, s), s.bars, s.energy, s.density, layers=s.layers, ctx=ctx):
@@ -709,7 +792,7 @@ def families_in(sections: list[SectionPlan], fp: dict, seed: int, lead: Optional
 
 def render_parts(
     sections: list[SectionPlan], fp: dict, seed: int, lead: Optional[lead_mod.Lead], section_gains: list[float],
-    song_gain: float, on_part, mix_chain: bool = True,
+    song_gain: float, on_part, mix_chain: bool | None = None, profile: dict | None = None,
 ) -> list[str]:
     """
     Render each part family across the whole song, ONE AT A TIME, at exactly the level it has inside the full beat
@@ -718,13 +801,16 @@ def render_parts(
     before its final glue (which the mix applies to the whole song instead).
     Returns the families rendered.
     """
+    profile = profile or render_profile()
+    if mix_chain is None:
+        mix_chain = bool(profile["mix_chain"])
     bpm = float(fp["tempo_bpm"])
     spans = section_spans(sections, bpm)
-    tail = int(TAIL_SECONDS * SAMPLE_RATE)
-    _, contexts, progressions = plan_contexts(sections, fp, seed, lead)
+    tail = int(float(profile["tail_seconds"]) * SAMPLE_RATE)
+    _, contexts, progressions = plan_contexts(sections, fp, seed, lead, profile)
     done: list[str] = []
     with SynthSession() as synth:
-        for family in families_in(sections, fp, seed, lead):
+        for family in families_in(sections, fp, seed, lead, profile):
             song = np.zeros((spans[-1][1] + tail, 2), dtype=np.float32)
             for s, ctx, (start, end), gain in zip(sections, contexts, spans, section_gains):
                 parts = composer.compose_section(
@@ -734,18 +820,17 @@ def render_parts(
                 for part in parts:
                     if part_family(part.name) != family or not part.events:
                         continue
-                    stem = synth.render(part, bpm, s.bars * 4)
-                    if mix_chain:
-                        stem = polish.treat_part(part.name, stem.astype(np.float32), bpm)
+                    stem = _part_stem(synth, part, bpm, s.bars * 4, end - start, mix_chain, profile)
                     n = min(stem.shape[0], song.shape[0] - start)
-                    level = (LEAD_GAIN if part.lead else PART_GAIN.get(part.name, 0.7)) * gain
+                    level = (float(profile["lead_gain"]) if part.lead else PART_GAIN.get(part.name, 0.7)) * gain
                     song[start:start + n] += stem[:n].astype(np.float32) * level
                     del stem
             song = _tone_tilt(song, fp)
             song *= np.float32(song_gain)
-            fade = min(int(FADE_OUT_SECONDS * SAMPLE_RATE), song.shape[0])
+            fade_end = spans[-1][1]
+            fade = min(int(float(profile["fade_out_seconds"]) * SAMPLE_RATE), fade_end)
             if fade > 0:
-                song[-fade:] *= np.linspace(1.0, 0.0, fade, dtype=np.float32)[:, None]
+                song[fade_end - fade:fade_end] *= np.linspace(1.0, 0.0, fade, dtype=np.float32)[:, None]
             np.clip(song, -32768, 32767, out=song)
             on_part(family, song.astype(np.int16))
             del song

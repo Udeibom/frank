@@ -247,6 +247,27 @@ def test_a_reseed_changes_supporting_part_notes(part):
     assert notes(0) != notes(1)
 
 
+def test_a_reseed_changes_the_drum_groove_not_only_the_feel():
+    f = fp_utils.normalize({"key": "A minor", "energy_level": 0.6, "density": 0.5, "tempo_feel": "steady"})
+
+    def groove(variation):
+        prog = prog_for(f, 1234)
+        ctx = composer.SectionContext(name="pre-chorus", index=3, seed=1234, style=pick_style(f),
+                                      tempo_feel=f["tempo_feel"],
+                                      parts={"drums": {"reseed": variation}} if variation else {})
+        part = composer.compose_section("pre-chorus", prog, 4, f["energy_level"], f["density"],
+                                       layers=["drums"], ctx=ctx)[0]
+        return sorted((e.note, round(e.start * 4) / 4) for e in part.events)
+
+    assert groove(0) != groove(1)
+
+
+def test_boundary_sounds_do_not_ring_into_the_next_section():
+    assert beat._stem_length("sweep", 1000, 800) == 800
+    assert beat._stem_length("riser", 1000, 800) == 800
+    assert beat._stem_length("keys", 1000, 800) == 1000
+
+
 def test_a_reseed_changes_accompaniment_notes():
     f = fp_utils.normalize({"key": "A minor", "energy_level": 0.6, "density": 0.5, "tempo_feel": "steady"})
     prog = prog_for(f, 1234)
@@ -673,3 +694,93 @@ def test_the_intro_always_has_fewer_parts_than_the_first_verse(energy, density):
     verse = composer.layers_for_section("verse", energy, density)
     assert "keys" in intro
     assert len(intro) < len(verse), (intro, verse)
+
+
+def test_profile_defaults_are_safe_for_beats_saved_before_them():
+    profile = beat.profile_from_params({"engine": 8, "mix_chain": False, "render_profile": {
+        "tail_seconds": "not a number", "fade_out_seconds": 9, "peak_target": 2,
+    }})
+    assert profile["engine"] == 8 and profile["mix_chain"] is False
+    assert profile["tail_seconds"] == TAIL_SECONDS
+    assert profile["fade_out_seconds"] == 5.0 and profile["peak_target"] == 1.0
+
+
+def test_a_saved_profile_controls_the_tail_and_the_final_level():
+    sections, f = beat.build_beat_plan(BASE_FP, [("verse", 2)])
+    profile = {**beat.render_profile(), "tail_seconds": 0.25, "mix_chain": False, "peak_target": 0.5}
+    _, audio = beat.render_song(sections, f, 7, profile=profile)
+    spans = beat.section_spans(sections, f["tempo_bpm"])
+    assert audio.shape[0] == spans[-1][1] + int(0.25 * SAMPLE_RATE)
+    assert 0.45 < float(np.abs(audio).max()) / 32767.0 <= 0.51
+
+
+def test_an_old_engine_profile_keeps_its_original_progression_choice():
+    sections, fp = beat.build_beat_plan(BASE_FP, [("verse", 2), ("chorus", 2)])
+    for s in sections:
+        s.uid = s.index
+    old = {**beat.render_profile(), "engine": 8}
+    new = beat.render_profile()
+    choices = [
+        (beat.plan_contexts(sections, fp, seed, profile=old)[2]["chorus"]["chords"],
+         beat.plan_contexts(sections, fp, seed, profile=new)[2]["chorus"]["chords"])
+        for seed in range(12)
+    ]
+    assert any(a != b for a, b in choices)
+
+
+def test_a_bigger_engine_number_does_not_make_an_old_idea_stale(monkeypatch):
+    from app.services.jobs import refine_runner as rr
+
+    basis = {"beat_id": "b1", "mix_id": None, "vocal_id": None, "comp_id": None,
+             "sections": [], "seed": 1, "fp": {}, "lead": None, "mix_params": None,
+             "beat": {"params": {"engine": 8}}}
+    before = rr.basis_fingerprint(basis)
+    monkeypatch.setattr(beat, "ENGINE_VERSION", 999)
+    assert rr.basis_fingerprint(basis) == before
+    assert rr.basis_fingerprint({**basis, "sections": [{"name": "chorus"}]}) != before
+
+
+def test_a_requested_outro_fill_is_still_playing_after_the_ending():
+    from app.services.generation import touches
+    from app.services.generation.styles import pick_style
+
+    f = fp_utils.normalize(BASE_FP)
+    ctx = composer.SectionContext(name="outro", index=4, final=True, seed=7, style=pick_style(f),
+                                  moments=[mo.Moment("ending")], parts={"drums": {"fill": True}})
+    drums = composer.compose_drums(4, f["energy_level"], f["density"], ctx)
+    parts = touches.apply_moments([drums], ctx.moments, prog_for(f, 7), 4, ctx)
+    assert any(e.start >= 12.0 for e in parts[0].events)
+
+
+def test_the_hummed_tune_follows_the_melody_edits():
+    from app.services.generation import lead as lead_mod
+
+    f = fp_utils.normalize(BASE_FP)
+    hum = lead_mod.Lead(notes=((60, 0, 1), (64, 1, 1), (67, 2, 1), (72, 3, 1)), bars=1, key="C minor")
+
+    def melody(edit):
+        ctx = composer.SectionContext(name="chorus", index=2, seed=1234, style=pick_style(f), lead=hum,
+                                      parts={"melody": edit} if edit else {})
+        return composer.compose_section("chorus", prog_for(f, 1234), 2, f["energy_level"], f["density"],
+                                        layers=["melody"], ctx=ctx)[0]
+
+    base, reseeded, preset = melody({}), melody({"reseed": 1}), melody({"preset": 14})
+    notes = lambda p: [(e.note, round(e.start, 4)) for e in p.events]
+    assert base.lead and notes(base) != notes(reseeded)
+    assert preset.lead and preset.preset == 14
+
+
+def test_accompaniment_reseeds_keep_changing_after_four_ideas():
+    f = fp_utils.normalize(BASE_FP)
+    notes = [[60, 0, 1, 80], [64, 1, 1, 80], [67, 2, 1, 80], [72, 3, 1, 80]]
+
+    def played(variation):
+        ctx = composer.SectionContext(name="verse", index=1, seed=1234, style=pick_style(f),
+                                      parts={"accompaniment": {"notes": notes, "reseed": variation}})
+        return composer.compose_section("verse", prog_for(f, 1234), 2, f["energy_level"], f["density"],
+                                        layers=["accompaniment"], ctx=ctx)[0]
+
+    shape = lambda p: [(e.note, round(e.start, 4)) for e in p.events]
+    assert shape(played(4)) != shape(played(0))
+    assert shape(played(5)) != shape(played(4))
+    assert shape(played(9)) != shape(played(8))

@@ -2,6 +2,7 @@ from app.services.jobs import dispatch
 from fastapi import APIRouter, HTTPException, UploadFile, File, BackgroundTasks
 from typing import Optional
 import asyncio
+import logging
 
 from app.models.feel import (
     FeelConversationRequest,
@@ -28,6 +29,7 @@ from app.db import feel as feel_db
 from app.db import projects as projects_db
 
 router = APIRouter(prefix="/projects/{project_id}/feel", tags=["feel"])
+log = logging.getLogger("frank.feel")
 
 # Feel Lab allows exactly these two action types
 _ALLOWED_ACTIONS = {"generate_texture", "approve_direction"}
@@ -61,31 +63,75 @@ async def feel_conversation(
         if isinstance(a, dict) and a.get("type") in _ALLOWED_ACTIONS
     ]
 
-    update = result.get("fingerprint_update", {}) or {}
+    from app.services.generation import fingerprint as fp_utils
     from app.services.generation import texture as texture_svc
 
+    base = dict(body.fingerprint or {})
+    update = dict(result.get("fingerprint_update", {}) or {})
     approved = any(a.type == "approve_direction" for a in actions)
-    wants_new = texture_svc.wants_different(body.message, result) and not approved
+    change = str(result.get("direction_change") or "").strip()
+    if not change and texture_svc.wants_different(body.message, result):
+        change = body.message.strip()
+    protected = bool(base.get("key_from_hum") or base.get("key_from_tune"))
 
     # Belt-and-suspenders: if the key was measured from the person's actual
     # singing or humming, the LLM must not overwrite it with a mood-inferred
     # guess. The prompt already tells the model not to do this, but we enforce
     # it here too so a misbehaving model reply can't break the musical coherence.
-    if (body.fingerprint or {}).get("key_from_hum") or (body.fingerprint or {}).get("key_from_tune"):
+    if protected:
         update.pop("key", None)
         update.pop("mode", None)
 
+    mapped = texture_svc.apply_direction_change(base, change)
+    if protected:
+        mapped.pop("key", None)
+        mapped.pop("mode", None)
+    update = {**update, **mapped}
+
+    wants_new = (texture_svc.wants_different(body.message, result) or bool(change)) and not approved
     if wants_new:
-        update = {**update, **texture_svc.contrast({**(body.fingerprint or {}), **update}, update)}
+        update = {**update, **texture_svc.contrast({**base, **update}, update)}
         if not any(a.type == "generate_texture" for a in actions):
             actions.append(ConversationAction(type="generate_texture", params={}))
+
+    approved_id: Optional[str] = None
+    if approved:
+        approved_id = body.texture_id or base.get("reference_texture_id")
+        if approved_id:
+            update["reference_texture_id"] = approved_id
+            try:
+                await feel_db.mark_texture_approved(approved_id)
+            except Exception:
+                log.warning("could not mark the approved texture", exc_info=True)
+
     result["fingerprint_update"] = update
     result["message"] = await convo.enforce_reply(project_id, "feel", result.get("message", ""))
+
+    saved_id: Optional[str] = None
+    try:
+        if fp_utils.meaningful_update(update) or approved_id:
+            latest = await feel_db.get_latest_fingerprint(project_id)
+            stored = dict((latest or {}).get("fingerprint") or {})
+            summary = fp_utils.conversation_summary(
+                (latest or {}).get("conversation_summary"),
+                update,
+                kept=f"Direction {approved_id}" if approved_id else None,
+            )
+            saved = await feel_db.save_fingerprint(project_id, {**stored, **base, **update}, summary)
+            saved_id = saved["id"]
+            await projects_db.update_project_active_state(project_id, {"active_fingerprint_id": saved_id})
+    except Exception:
+        log.warning("could not save the fingerprint revision", exc_info=True)
+
     await convo.record(project_id, "feel", body.message, result.get("message", ""), [a.model_dump() for a in actions])
     return FeelConversationResponse(
         message=result.get("message", ""),
-        fingerprint_update=result.get("fingerprint_update", {}) or {},
+        fingerprint_update=update,
         actions=actions,
+        fingerprint_id=saved_id,
+        direction_change=change,
+        new_variation=wants_new,
+        approved_texture_id=approved_id,
     )
 
 
@@ -99,7 +145,8 @@ async def generate_texture(
     never run inline in this handler.
     """
     job = await jobs_db.create_job(project_id, job_type="generate_texture")
-    await dispatch.start(background, job, run_texture_job, project_id, body.fingerprint, body.fingerprint_id
+    await dispatch.start(
+        background, job, run_texture_job, project_id, body.fingerprint, body.fingerprint_id, body.new_variation
     )
     return JobResponse(job_id=job["id"])
 
@@ -108,12 +155,27 @@ async def generate_texture(
 async def list_textures(project_id: str) -> list[TextureResponse]:
     """Every direction Frank has played for this song, oldest first, so the Feeling room can show them again."""
     rows = await feel_db.list_textures(project_id)
-    return [
-        TextureResponse(
-            id=r["id"], audio_url=r["audio_url"], approved=bool(r.get("approved")), created_at=str(r["created_at"])
+    out: list[TextureResponse] = []
+    for r in rows:
+        seed = None
+        if r.get("fingerprint_id"):
+            row = await feel_db.get_fingerprint(project_id, r["fingerprint_id"])
+            value = ((row or {}).get("fingerprint") or {}).get("texture_seed")
+            if isinstance(value, dict):
+                seed = value
+        out.append(
+            TextureResponse(
+                id=r["id"],
+                audio_url=r["audio_url"],
+                approved=bool(r.get("approved")),
+                created_at=str(r["created_at"]),
+                seed=seed,
+                palette=seed.get("palette") if seed else None,
+                layers=seed.get("layers") if seed else None,
+                harmony=seed.get("harmony") if seed else None,
+            )
         )
-        for r in rows
-    ]
+    return out
 
 
 @router.get("/textures/{texture_id}/waveform", response_model=TextureWaveformResponse)
@@ -124,7 +186,12 @@ async def texture_waveform(project_id: str, texture_id: str) -> TextureWaveformR
     row = await feel_db.get_texture(project_id, texture_id)
     if not row:
         raise HTTPException(status_code=404, detail="That sound isn't part of this song.")
-    points = await asyncio.to_thread(shape.shape_of_texture, texture_id, row["audio_url"])
+    try:
+        points = await asyncio.to_thread(shape.shape_of_texture, texture_id, row["audio_url"])
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502, detail="The sound is saved, but I couldn't read its shape just now. You can still play it."
+        ) from exc
     return TextureWaveformResponse(texture_id=texture_id, waveform=points)
 
 
@@ -221,9 +288,10 @@ async def save_fingerprint(
     await projects_db.update_project_active_state(
         project_id, {"active_fingerprint_id": saved["id"]}
     )
-    from app.services.taste.signals import record_texture
+    if body.approved or (body.fingerprint or {}).get("reference_texture_id"):
+        from app.services.taste.signals import record_texture
 
-    await record_texture(project_id, body.fingerprint or {}, approved=True)     # "yes, that direction" (spec 09)
+        await record_texture(project_id, body.fingerprint or {}, approved=True)
     return FingerprintResponse(
         id=saved["id"],
         project_id=saved["project_id"],

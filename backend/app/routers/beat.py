@@ -20,7 +20,13 @@ from app.models.conversation import ConversationAction
 from app.services.llm.groq_client import chat_structured
 from app.services.song.record import system_with_brief
 from app.services.team import conversation_store as convo
-from app.services.llm.prompts import BEAT_ROOM_SYSTEM, build_beat_room_messages
+from app.services.llm.prompts import (
+    BEAT_ROOM_SYSTEM,
+    build_beat_room_messages,
+    drum_idea_sections,
+    wants_another_song,
+    wants_drum_idea,
+)
 from app.services.jobs.beat_runner import run_full_beat_job, run_operations_job
 from app.services.generation import beat as beat_engine
 from app.services.generation import fingerprint as fp_utils
@@ -98,7 +104,7 @@ async def mute_stem(project_id: str, body: MuteStemRequest, background: Backgrou
     return await _start_operations(project_id, [{"op": "remove_part", "part": body.stem_type, "section": body.section_index}], background)
 
 
-async def _version_reply(project_id: str, room: str, message: str) -> dict | None:
+async def _version_reply(project_id: str, room: str, message: str, *, record: bool = True) -> dict | None:
     """
     "Give me the second version back" is resolved here against the real versions, labels, dates and decisions
     (refine-loop requirement 5.2), not left to the model. Clear: the action puts it back. Unclear: both to hear.
@@ -116,9 +122,24 @@ async def _version_reply(project_id: str, room: str, message: str) -> dict | Non
         actions = [ConversationAction(type=kind, params={"version_id": out["version"]["id"]})]
     else:
         actions = [ConversationAction(type="compare_versions", params={"layer": room, "candidates": out["candidates"]})]
-    reply = await convo.enforce_reply(project_id, room, out["message"])
-    await convo.record(project_id, room, message, reply, [a.model_dump() for a in actions])
+    reply = out["message"]
+    if record:
+        reply = await convo.enforce_reply(project_id, room, reply)
+        await convo.record(project_id, room, message, reply, [a.model_dump() for a in actions])
     return {"message": reply, "actions": actions}
+
+
+def _staged_operations(actions: list[ConversationAction]) -> list[dict]:
+    return [
+        o for a in actions if a.type == "beat_operations"
+        for o in (a.params.get("operations") or []) if isinstance(o, dict)
+    ]
+
+
+def _staged_reply(count: int) -> str:
+    if count == 1:
+        return "I've noted that change. Nothing has been made yet — press Apply when you want me to make it."
+    return f"I've noted {count} changes. Nothing has been made yet — press Apply when you want me to make them."
 
 
 @router.post("/conversation", response_model=BeatConversationResponse)
@@ -129,19 +150,35 @@ async def beat_conversation(
     history = [{"role": m.role, "content": m.content} for m in body.history]
     if not history:   # after a reload the page has nothing; the stored conversation is the memory
         history = convo.recent_messages(await convo.history(project_id, "beat"))
+    result: dict[str, Any] = {"message": ""}
+    actions: list[ConversationAction] = []
+    deterministic = False
     if beat_engine.wants_approved_start(body.message):
         try:
             latest = await feel_db.get_latest_fingerprint(project_id)
         except Exception:  # noqa: BLE001
             latest = None
         if fp_utils.approved_start((latest or {}).get("fingerprint")):
-            return BeatConversationResponse(
-                message="I'll start from the feeling you kept and let the rest grow out of it.",
-                actions=[ConversationAction(type="restart_from_approved", params={})],
-            )
-    early = await _version_reply(project_id, "beat", body.message)
-    if early:
-        return BeatConversationResponse(**early)
+            result["message"] = "I'll start from the feeling you kept and let the rest grow out of it."
+            actions.append(ConversationAction(type="restart_from_approved", params={}))
+            deterministic = True
+    if not deterministic:
+        early = await _version_reply(project_id, "beat", body.message, record=False)
+        if early:
+            result["message"] = early["message"]
+            actions = list(early["actions"])
+            deterministic = True
+        elif wants_drum_idea(body.message):
+            where = drum_idea_sections(body.message, list(body.beat_state.get("sections") or []))
+            result["message"] = "I'll give the drums there a different groove — have a listen when it's ready."
+            actions.append(ConversationAction(type="beat_operations", params={
+                "operations": [{"op": "try_another", "part": "drums", "section": where}],
+            }))
+            deterministic = True
+        elif wants_another_song(body.message):
+            result["message"] = "I'll build a whole new take with the same feeling — listen and tell me how it feels."
+            actions.append(ConversationAction(type="beat_operations", params={"operations": [{"op": "another_song"}]}))
+            deterministic = True
     stated_order = parse_section_order(body.message)
     stated_structure_id = None
     if len(stated_order) >= 2:
@@ -154,59 +191,63 @@ async def beat_conversation(
             label="Section order from the beat room",
         )
         stated_structure_id = stated.id
-    messages = build_beat_room_messages(body.beat_state, history, body.message)
-    system = await convo.with_earlier(project_id, "beat", await system_with_brief(project_id, BEAT_ROOM_SYSTEM, "beat_maker"))
-    try:
-        result = chat_structured(system, messages)
-        from app.services.team.identity import handle_reply
+    if not deterministic:
+        messages = build_beat_room_messages(body.beat_state, history, body.message)
+        system = await convo.with_earlier(project_id, "beat", await system_with_brief(project_id, BEAT_ROOM_SYSTEM, "beat_maker"))
+        try:
+            result = chat_structured(system, messages)
+            from app.services.team.identity import handle_reply
 
-        await handle_reply(project_id, result, body.message, "beat")   # a named artist becomes a feeling (spec 10)
-    except Exception as exc:
-        raise HTTPException(
-            status_code=502,
-            detail="Frank zoned out for a second — say that again?",
-        ) from exc
-    actions = [
-        ConversationAction(type=a["type"], params=a.get("params", {}))
-        for a in result.get("actions", [])
-        if isinstance(a, dict) and a.get("type") in _ALLOWED_ACTIONS
-    ]
-    from app.services.refine.resolve import wants_refine
+            await handle_reply(project_id, result, body.message, "beat")   # a named artist becomes a feeling (spec 10)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=502,
+                detail="Frank zoned out for a second — say that again?",
+            ) from exc
+        actions = [
+            ConversationAction(type=a["type"], params=a.get("params", {}))
+            for a in result.get("actions", [])
+            if isinstance(a, dict) and a.get("type") in _ALLOWED_ACTIONS
+        ]
+        from app.services.refine.resolve import wants_refine
 
-    if wants_refine(body.message) and not any(a.type == "refine" for a in actions):
-        # they can't say what is wrong: Frank listens instead of guessing (spec 08, requirement 1.1)
-        actions = [ConversationAction(type="refine", params={"concern": body.message[:300]})]
-        result["message"] = "I'll listen to the song properly and come back with a few ideas you can hear before choosing."
+        if wants_refine(body.message) and not any(a.type == "refine" for a in actions):
+            actions = [ConversationAction(type="refine", params={"concern": body.message[:300]})]
+            result["message"] = "I'll listen to the song properly and come back with a few ideas you can hear before choosing."
     if stated_structure_id:
-        action = generation_for_stated_structure(stated_structure_id)
-        actions = [ConversationAction(type=action["type"], params=action["params"])]
+        structure_action = generation_for_stated_structure(stated_structure_id)
+        structure = ConversationAction(type=structure_action["type"], params=structure_action["params"])
+        actions = [structure, *actions]
         result["message"] = "Got it — I'll rebuild the beat around that section order."
-    # Protect the intention (spec 07, requirement 3.1): a change that fights the feeling they described is said
-    # once, with three directions; their answer (or asking again) builds it.
     from app.services.team import intention
 
-    asked_ops = [o for a in actions if a.type == "beat_operations" for o in (a.params.get("operations") or [])]
+    asked_ops = _staged_operations(actions)
     say_instead, run_instead = await intention.check(project_id, body.message, asked_ops, list(body.beat_state.get("sections") or []))
     if say_instead:
         actions = [a for a in actions if a.type != "beat_operations"]
         result["message"] = say_instead
     elif run_instead:
-        actions = [a for a in actions if a.type != "beat_operations"] + [
-            ConversationAction(type="beat_operations", params={"operations": run_instead})]
+        actions = [a for a in actions if a.type != "beat_operations"]
+        if run_instead:
+            actions.append(ConversationAction(type="beat_operations", params={"operations": run_instead}))
         result["message"] = "Doing that now. Have a listen when it's ready and tell me how it feels."
     if not say_instead and not any(a.type == "refine" for a in actions):
-        # Speed is honest (core-path spec 15, 2.3): asked for, it is done; not done, it is not claimed.
         from app.services.team import claims
 
-        ops_now = [o for a in actions if a.type == "beat_operations" for o in (a.params.get("operations") or [])]
+        ops_now = _staged_operations(actions)
         msg, fixed = claims.fix_speed(body.message, result.get("message", ""), ops_now)
         if fixed != ops_now:
-            actions = [a for a in actions if a.type != "beat_operations"] + [
-                ConversationAction(type="beat_operations", params={"operations": fixed})]
+            actions = [a for a in actions if a.type != "beat_operations"]
+            if fixed:
+                actions.append(ConversationAction(type="beat_operations", params={"operations": fixed}))
         result["message"] = msg
-    result["message"] = await convo.enforce_reply(project_id, "beat", result.get("message", ""))
-    await convo.record(project_id, "beat", body.message, result.get("message", ""), [a.model_dump() for a in actions])
-    return BeatConversationResponse(message=result.get("message", ""), actions=actions)
+    reply = await convo.enforce_reply(project_id, "beat", result.get("message", ""))
+    staged_ops = _staged_operations(actions)
+    staged = bool(staged_ops)
+    if staged:
+        reply = _staged_reply(len(staged_ops))
+    await convo.record(project_id, "beat", body.message, reply, [a.model_dump() for a in actions])
+    return BeatConversationResponse(message=reply, actions=actions, staged=staged)
 
 
 @router.post("/preview-with-vocal", response_model=JobResponse)
@@ -280,17 +321,9 @@ async def set_active_beat_version(
 async def update_section(
     project_id: str, section_index: int, body: UpdateSectionRequest
 ) -> dict:
-    """
-    Rename a section. This is label-only metadata — the audio doesn't change,
-    so it's a safe in-place update of the active version's params.
-
-    Note on reordering: changing section ORDER changes what the audio should
-    sound like, so it can't be a metadata-only edit (it would desync the stored
-    render from params). Reorder is therefore handled as a re-render that
-    produces a new version — not here. (Tracked as a Spec 04 follow-up.)
-    """
-    if body.label is None:
-        return {"status": "ok"}  # nothing to do
+    """Rename or reorder a section in the active version's params."""
+    if body.label is None and body.new_index is None:
+        return {"status": "ok"}
 
     state = await projects_db.get_project_active_state(project_id)
     version_id = state.get("active_beat_version_id") if state else None
@@ -300,11 +333,21 @@ async def update_section(
     version = await beat_db.get_beat_version(version_id)
     params = version.get("params") or {}
     sections = params.get("sections", [])
+    position = next((i for i, s in enumerate(sections) if s.get("index") == section_index), None)
+    if position is None and 0 <= section_index < len(sections):
+        position = section_index
+    if position is None:
+        raise HTTPException(status_code=404, detail="That section isn't in the beat.")
 
-    for s in sections:
-        if s["index"] == section_index:
-            s["label"] = body.label
-            break
+    if body.label is not None:
+        sections[position]["label"] = body.label
+    if body.new_index is not None:
+        if not 0 <= body.new_index < len(sections):
+            raise HTTPException(status_code=400, detail="That section position isn't in the beat.")
+        moved = sections.pop(position)
+        sections.insert(body.new_index, moved)
+        for i, section in enumerate(sections):
+            section["index"] = i
 
     params["sections"] = sections
     from app.db.client import get_supabase

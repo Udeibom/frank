@@ -66,8 +66,12 @@ interface EngineState {
 
 let el: HTMLAudioElement | null = null
 let raf = 0
-/** For `playsTwice`: whether the current sound has already gone round once. Reset whenever play is pressed. */
+/** For `playsTwice`: whether the current sound has already gone round once. Reset only for a different sound. */
 let wentRound = false
+
+export function keepsPlaybackRound(current: Track | null, next: Track, hasSource: boolean): boolean {
+  return Boolean(current && hasSource && current.id === next.id && current.url === next.url)
+}
 
 function element(): HTMLAudioElement {
   if (el) return el
@@ -151,9 +155,9 @@ export const useAudio = create<EngineState>()((set, get) => ({
 
   play: async (track, options = {}) => {
     const audio = element()
-    wentRound = false
     const current = get().track
-    const same = current?.id === track.id && audio.src !== "" && current.url === track.url
+    const same = keepsPlaybackRound(current, track, audio.src !== "")
+    if (!same) wentRound = false
 
     if (!same) {
       // Where to start in the new sound.
@@ -226,6 +230,7 @@ export const useAudio = create<EngineState>()((set, get) => ({
   },
 
   stop: () => {
+    wentRound = false
     if (el) {
       el.pause()
       el.removeAttribute("src")

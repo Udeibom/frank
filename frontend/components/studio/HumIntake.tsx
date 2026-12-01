@@ -32,6 +32,7 @@ interface HumIntakeProps {
     versionId: string
     /** What Frank could not pin down, most important first: "mood" and/or "speed". */
     unsureAbout: string[]
+    question?: string | null
   }) => void
   onRejected?: (versionId: string) => void
   /** Anything Frank wants to say in the conversation (kind reasons, next steps). */
@@ -140,13 +141,16 @@ export function HumIntake({ projectId, onConfirmed, onRejected, onSay, appearanc
     const current = heard
     setWorking(true)
     try {
-      const { fingerprint_hints, question } = await confirmTune(projectId, current.version_id)
+      const confirmed = await confirmTune(projectId, current.version_id)
+      const { fingerprint_hints, question } = confirmed
+      const confirmedId = (confirmed as unknown as { version?: { id?: string } }).version?.id
       setHeard(null)
       onConfirmed({
         hints: fingerprint_hints,
         description: current.description,
-        versionId: current.version_id,
+        versionId: confirmedId ?? current.version_id,
         unsureAbout: current.unsure_about,
+        question,
       })
       // A tune that disagrees with what the song already settled: Frank asks which should lead (spec 02, req 6.5).
       if (question) onSay(question)

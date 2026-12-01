@@ -52,11 +52,17 @@ async def load_basis(project_id: str) -> dict[str, Any]:
     state = await projects_db.get_project_active_state(project_id) or {}
     basis: dict[str, Any] = {"beat_id": state.get("active_beat_version_id"), "mix_id": state.get("active_mix_id"),
                              "vocal_id": state.get("active_vocal_id"), "comp_id": state.get("active_comp_id"),
-                             "sections": [], "seed": 0, "fp": {}, "lead": None, "mix_params": None, "beat": None}
+                             "sections": [], "seed": 0, "fp": {}, "lead": None, "mix_params": None, "beat": None,
+                             "profile": None, "structure_provenance": None}
     if basis["beat_id"]:
         try:
-            sections, fp, seed, lead = await beat_runner._load_active_arrangement(project_id)
-            basis.update(sections=sections, fp=fp, seed=seed, lead=lead, beat=await beat_db.get_beat_version(basis["beat_id"]))
+            loaded = await beat_runner._load_active_arrangement(project_id)
+            sections, fp, seed, lead = loaded
+            version = await beat_db.get_beat_version(basis["beat_id"])
+            params = (version or {}).get("params") or {}
+            basis.update(sections=sections, fp=fp, seed=seed, lead=lead, beat=version,
+                         profile=beat_engine.profile_from_params(params),
+                         structure_provenance=params.get("structure_provenance"))
         except Exception:  # noqa: BLE001  a beat that cannot be read leaves only mix directions
             log.warning("refine: could not read the active beat", exc_info=True)
     if basis["mix_id"]:
@@ -69,18 +75,36 @@ async def load_basis(project_id: str) -> dict[str, Any]:
     return basis
 
 
+def _key_value(value: Any) -> Any:
+    if hasattr(value, "to_dict"):
+        return value.to_dict()
+    if hasattr(value, "__dict__") and not isinstance(value, dict):
+        return vars(value)
+    return value
+
+
 def basis_fingerprint(basis: dict[str, Any]) -> str:
-    from app.services.generation import beat as beat_mod
     from app.services.listener import service as listener_service
 
+    params = (basis.get("beat") or {}).get("params") or {}
+    render = dict(params.get("render_profile") or {}) if isinstance(params.get("render_profile"), dict) else {}
+    for key in ("engine", "mix_chain", "lead_gain", "peak_target", "tail_seconds", "fade_out_seconds", "ceiling_db"):
+        if key in params and key not in render:
+            render[key] = params[key]
+    lead = basis.get("lead")
     relevant = {
         "beat": basis.get("beat_id"),
         "mix": basis.get("mix_id"),
         "vocal": basis.get("vocal_id"),
         "comp": basis.get("comp_id"),
-        "engine": getattr(beat_mod, "ENGINE_VERSION", None),
+        "sections": [_key_value(s) for s in (basis.get("sections") or [])],
+        "seed": basis.get("seed"),
+        "fingerprint": _key_value(basis.get("fp")),
+        "lead": _key_value(lead),
+        "render": basis.get("profile") or render,
+        "mix_params": _key_value(basis.get("mix_params")),
         "listener": getattr(listener_service, "LISTENER_VERSION", None),
-        "refine": 1,
+        "refine": 2,
     }
     raw = json.dumps(relevant, sort_keys=True, default=str).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()[:16]
@@ -226,7 +250,8 @@ def _beat_preview_sync(basis: dict, d: Direction) -> dict:
     sections, seed, lead, fp = basis["sections"], basis["seed"], basis["lead"], basis["fp"]
     new, new_seed, _ = ops_mod.apply_operations(sections, seed, d.actions)       # a copy: the saved plan is untouched
     song_gain = ((basis.get("beat") or {}).get("params") or {}).get("song_gain")
-    audio = beat_engine.render_excerpt(new, d.sections, fp, new_seed, lead, song_gain=song_gain)
+    render_args = {} if basis.get("profile") is None else {"profile": basis["profile"]}
+    audio = beat_engine.render_excerpt(new, d.sections, fp, new_seed, lead, song_gain=song_gain, **render_args)
     preview_url = upload_audio("beats", to_mp3_bytes(audio), extension="mp3", name_prefix="preview")
     del audio
     # The same sections in the current song, matched by identity (a moved section is found where it was).

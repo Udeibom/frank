@@ -12,15 +12,22 @@ from app.models.song import MelodySketch
 from app.services.intake.melody import CONFIDENT
 
 
-def fingerprint_hints(sketch: MelodySketch, hum_url: str | None = None) -> dict:
+def fingerprint_hints(sketch: MelodySketch, hum_url: str | None = None, settled: dict | None = None) -> dict:
     hints: dict = {}
     if sketch.tempo_confidence >= CONFIDENT:
         hints["tempo_bpm"] = int(round(sketch.tempo_bpm))
     if sketch.key_confidence >= CONFIDENT:
         hints["key"] = sketch.key
         hints["mode"] = sketch.mode
+        hints["key_from_hum"] = True
     if hum_url:
         hints["hum_reference_file"] = hum_url
+    if settled is not None:
+        from app.services.intake import merge as merge_svc
+
+        hints = merge_svc.without_conflicts(settled, hints)
+        if "key" not in hints:
+            hints.pop("key_from_hum", None)
     return hints
 
 

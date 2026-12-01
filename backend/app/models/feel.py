@@ -7,22 +7,29 @@ class FeelConversationRequest(BaseModel):
     message: str
     fingerprint: dict[str, Any] = {}
     history: list[ConversationMessage] = []
+    texture_id: Optional[str] = None
 
 
 class FeelConversationResponse(BaseModel):
     message: str
     fingerprint_update: dict[str, Any] = {}
     actions: list[ConversationAction] = []
+    fingerprint_id: Optional[str] = None
+    direction_change: str = ""
+    new_variation: bool = False
+    approved_texture_id: Optional[str] = None
 
 
 class GenerateTextureRequest(BaseModel):
     fingerprint: dict[str, Any] = {}
     fingerprint_id: Optional[str] = None
+    new_variation: bool = False
 
 
 class SaveFingerprintRequest(BaseModel):
     fingerprint: dict[str, Any]
     conversation_summary: Optional[str] = None
+    approved: bool = False
 
 
 class FingerprintResponse(BaseModel):
@@ -38,6 +45,10 @@ class TextureResponse(BaseModel):
     audio_url: str
     approved: bool = False
     created_at: str
+    seed: Optional[dict[str, Any]] = None
+    palette: Optional[int] = None
+    layers: Optional[list[str]] = None
+    harmony: Optional[dict[str, Any]] = None
 class TextureWaveformResponse(BaseModel):
     texture_id: str
     waveform: list[float]

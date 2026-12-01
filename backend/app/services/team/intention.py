@@ -20,9 +20,10 @@ BIG = ("big", "huge", "loud", "driving", "hype", "energetic", "anthem", "explosi
 UP_OPS = {"bigger", "busier", "add_part"}
 DOWN_OPS = {"smaller", "sparser", "remove_part"}
 INSIST = re.compile(r"\b(do it anyway|just do it|i('m| am) sure|yes,? (do|make) it|go ahead|do what i (said|asked)|"
-                    r"the first( one)?|option (1|one)|number one|exactly that)\b", re.I)
-PICK_TWO = re.compile(r"\b(the second( one)?|option (2|two)|number two|half( of it| way)?|only in the chorus(es)?)\b", re.I)
-PICK_THREE = re.compile(r"\b(the third( one)?|option (3|three)|number three|another way|the other way)\b", re.I)
+                    r"the first one|option (1|one)|number one|exactly that)\b", re.I)
+PICK_TWO = re.compile(r"\b(the second one|option (2|two)|number two|half( of it| way)?|only in the chorus(es)?)\b", re.I)
+PICK_THREE = re.compile(r"\b(the third one|option (3|three)|number three|the other way)\b", re.I)
+ANOTHER_WAY = re.compile(r"\b(?:another way|another option|something else)\b", re.I)
 KEY = "intention"
 
 
@@ -98,13 +99,15 @@ def message(their_words: Optional[str], pull: int, directions: list[dict]) -> st
             f"{change} across the song pulls away from that. I can {options}. Which would you like?")
 
 
-def choice(text: str) -> Optional[int]:
+def choice(text: str, directions: Optional[list[dict]] = None) -> Optional[int]:
     """What the reply to the question picked: 0 exactly that, 1 part of it, 2 another way, None not an answer."""
     if INSIST.search(text or ""):
         return 0
     if PICK_TWO.search(text or ""):
         return 1
     if PICK_THREE.search(text or ""):
+        return 2
+    if directions and len(directions) > 2 and ANOTHER_WAY.search(text or ""):
         return 2
     return None
 
@@ -145,16 +148,11 @@ async def check(project_id: str, user_message: str, ops: list[dict], sections: l
     try:
         pending = await _pending(project_id)
         if pending:
-            pick = choice(user_message)
+            pick = choice(user_message, pending.get("directions"))
             if pick is not None and pick < len(pending["directions"]):
                 get_supabase().table("song_decisions").update({"chosen_option": pending["directions"][pick]["title"],
                                                                 "user_reaction": user_message[:300]}).eq("id", pending["id"]).execute()
                 return None, pending["directions"][pick]["operations"]
-            if ops:
-                # they asked again instead of choosing: that is insisting, so build it
-                get_supabase().table("song_decisions").update({"chosen_option": "Exactly what you asked",
-                                                                "user_reaction": user_message[:300]}).eq("id", pending["id"]).execute()
-                return None, None
         if not ops:
             return None, None
         pull = request_pull(ops, len(sections))

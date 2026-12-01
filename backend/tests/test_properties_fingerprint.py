@@ -46,8 +46,13 @@ def test_feel_fields_always_clamped_to_unit_range(fp):
 @given(fingerprints)
 def test_tempo_always_within_sane_bounds(fp):
     out = normalize(fp)
-    assert isinstance(out["tempo_bpm"], int)
+    assert isinstance(out["tempo_bpm"], (int, float))
     assert 50 <= out["tempo_bpm"] <= 180
+
+
+def test_a_fractional_tempo_keeps_its_fraction():
+    assert normalize({"tempo_bpm": 69.4})["tempo_bpm"] == 69.4
+    assert normalize({"tempo_bpm": 90.0})["tempo_bpm"] == 90
 
 
 @settings(deadline=None)   # the first calls warm caches; timing is not what is tested

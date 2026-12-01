@@ -33,6 +33,7 @@ class BeatConversationRequest(BaseModel):
 class BeatConversationResponse(BaseModel):
     message: str
     actions: list[ConversationAction] = []
+    staged: bool = False
 
 
 class SetActiveBeatRequest(BaseModel):

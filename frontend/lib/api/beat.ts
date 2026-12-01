@@ -1,4 +1,4 @@
-import { api } from "./client"
+import { api, ApiError } from "./client"
 import type { MusicalFingerprint } from "@/types/project"
 import type { ConversationMessage, ConversationAction } from "@/types/api"
 
@@ -53,6 +53,28 @@ export interface BeatVersion {
 export interface BeatConversationResult {
   message: string
   actions: ConversationAction[]
+  staged?: boolean
+}
+
+export function findBeatVersion(versions: BeatVersion[], versionId: string | null | undefined): BeatVersion | undefined {
+  if (!versionId) return undefined
+  return versions.find((v) => v.id === versionId)
+}
+
+export function beatErrorDetail(err: unknown, fallback: string): string {
+  if (err instanceof ApiError && err.detail) return err.detail
+  if (err instanceof Error && err.message) return err.message
+  return fallback
+}
+
+export function beatJobFailureMessage(phase: "job" | "list" | "play", detail: string): string {
+  if (phase === "job") return detail
+  if (phase === "list") return `The new version is in the song, but I couldn't refresh the list. ${detail}`
+  return `The new version is in the song, but I couldn't play it back. Press Play to hear it. ${detail}`
+}
+
+export function normalizeBeatOperations(ops: BeatOperation[]): BeatOperation[] {
+  return ops.map((op) => (op.section === "all" ? { ...op, section: null } : op))
 }
 
 export async function generateBeat(
@@ -74,7 +96,7 @@ export async function applyBeatOperations(
   projectId: string,
   operations: BeatOperation[],
 ): Promise<{ job_id: string }> {
-  return api.post<{ job_id: string }>(`/projects/${projectId}/beat/operations`, { operations })
+  return api.post<{ job_id: string }>(`/projects/${projectId}/beat/operations`, { operations: normalizeBeatOperations(operations) })
 }
 
 export async function editSection(

@@ -48,6 +48,12 @@ def test_three_directions_are_real_and_the_first_is_exactly_what_they_asked(pull
 def test_answers_to_the_question():
     assert intention.choice("do it anyway") == 0 and intention.choice("the second one") == 1
     assert intention.choice("the other way please") == 2 and intention.choice("hmm, the bass?") is None
+    directions = [{"title": "Exactly what you asked"}, {"title": "Only the choruses"}, {"title": "Let the drums breathe"}]
+    assert intention.choice("another way please") is None
+    assert intention.choice("another way please", directions) == 2
+    assert intention.choice("another option", directions) == 2
+    assert intention.choice("something else", directions) == 2
+    assert intention.choice("another way please", directions[:2]) is None
 
 
 def test_said_once_and_their_call_wins(monkeypatch):
@@ -115,3 +121,85 @@ def test_picking_a_direction_runs_it(monkeypatch):
         update=lambda v: SimpleNamespace(eq=lambda c, i: SimpleNamespace(execute=lambda: updates.append(v))))))
     said, run = asyncio.run(intention.check("p", "the second one", [], SECTIONS))
     assert said is None and run == [{"op": "bigger", "section": [2, 4, 6]}] and updates
+
+
+def test_a_new_instruction_does_not_answer_a_pending_question(monkeypatch):
+    pending = SimpleNamespace(id="d1", chosen_option=None, options=[{"kind": "intention", "pull": 1, "directions": [
+        {"title": "Exactly what you asked", "operations": [{"op": "bigger"}]},
+        {"title": "only the choruses", "operations": [{"op": "bigger", "section": [2, 4, 6]}]},
+        {"title": "let the drums breathe", "operations": [{"op": "sparser", "part": "drums", "section": [1, 3]}]},
+    ]}])
+    decisions = [pending]
+    inserted: list = []
+    updates: list = []
+
+    async def list_decisions(pid, limit=50):
+        return decisions
+
+    async def insert_decision(pid, data):
+        inserted.append(data)
+
+    async def words(pid):
+        return ["a hushed song for my grandmother"], "a hushed song for my grandmother", 0.3
+
+    class Table:
+        def update(self, values):
+            updates.append(values)
+            return self
+
+        def eq(self, col, val):
+            return self
+
+        def execute(self):
+            return SimpleNamespace(data=[])
+
+    from app.db import client, song as song_db
+
+    monkeypatch.setattr(song_db, "list_decisions", list_decisions)
+    monkeypatch.setattr(song_db, "insert_decision", insert_decision)
+    monkeypatch.setattr(intention, "_their_words", words)
+    monkeypatch.setattr(client, "get_supabase", lambda: SimpleNamespace(table=lambda name: Table()))
+    said, run = asyncio.run(intention.check("p", "make the drums a bit busier", [{"op": "busier", "part": "drums", "section": 2}], SECTIONS))
+    assert said is None and run is None
+    assert pending.chosen_option is None
+    assert updates == [] and inserted == []
+
+
+def test_generic_third_choice_answers_a_pending_question(monkeypatch):
+    pending = SimpleNamespace(id="d1", chosen_option=None, options=[{"kind": "intention", "pull": 1, "directions": [
+        {"title": "Exactly what you asked", "operations": [{"op": "bigger"}]},
+        {"title": "only the choruses", "operations": [{"op": "bigger", "section": [2, 4, 6]}]},
+        {"title": "let the drums breathe", "operations": [{"op": "sparser", "part": "drums", "section": [1, 3]}]},
+    ]}])
+    decisions = [pending]
+    updates: list = []
+
+    async def list_decisions(pid, limit=50):
+        return decisions
+
+    class Table:
+        def __init__(self):
+            self.values = {}
+
+        def update(self, values):
+            self.values = values
+            updates.append(values)
+            return self
+
+        def eq(self, col, val):
+            for d in decisions:
+                if d.id == val:
+                    d.chosen_option = self.values.get("chosen_option")
+            return self
+
+        def execute(self):
+            return SimpleNamespace(data=[])
+
+    from app.db import client, song as song_db
+
+    monkeypatch.setattr(song_db, "list_decisions", list_decisions)
+    monkeypatch.setattr(client, "get_supabase", lambda: SimpleNamespace(table=lambda name: Table()))
+    said, run = asyncio.run(intention.check("p", "something else please", [], SECTIONS))
+    assert said is None
+    assert run == [{"op": "sparser", "part": "drums", "section": [1, 3]}]
+    assert pending.chosen_option == "let the drums breathe" and updates

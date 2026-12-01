@@ -43,6 +43,7 @@ interface ConversationPanelProps {
   room?: "idea" | "feel" | "beat" | "voice" | "mix" | "export"
   /** The colour of the rule beside the user's own lines: the material this room works on. */
   material?: Material
+  busy?: boolean
 }
 
 const RULE: Record<Material, string> = {
@@ -64,7 +65,9 @@ export function ConversationPanel({
   projectId,
   room,
   material,
+  busy = false,
 }: ConversationPanelProps) {
+  const waiting = isThinking || busy
   const [input, setInput] = useState("")
   const [earlier, setEarlier] = useState<StoredTurn[]>([])
   const [open, setOpen] = useState(true)
@@ -116,12 +119,12 @@ export function ConversationPanel({
   // Keep the newest line in view
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" })
-  }, [turns, isThinking, open])
+  }, [turns, waiting, open])
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     const text = input.trim()
-    if (!text || isThinking) return
+    if (!text || waiting) return
     onSend(text)
     setInput("")
   }
@@ -223,7 +226,7 @@ export function ConversationPanel({
               <p className={panelRoom ? "border-t border-line pt-3 text-code uppercase tracking-widest text-on-surface-variant" : "border-t border-line pt-3 text-xs font-semibold uppercase tracking-[0.06em] text-ink-3"}>Now</p>
             </div>
           )}
-          {turns.length === 0 && !isThinking && earlier.length === 0 ? (
+          {turns.length === 0 && !waiting && earlier.length === 0 ? (
             <p className="px-2 pt-8 text-center text-sm text-ink-2">{emptyText}</p>
           ) : (
             <div className="flex flex-col gap-5">
@@ -248,7 +251,7 @@ export function ConversationPanel({
                   {turn.actionBlock}
                 </div>
               ))}
-              {isThinking && (
+              {waiting && (
                 <div className="flex flex-col gap-0.5">
                   <span className="flex items-center gap-1.5 mb-0.5" aria-hidden="true">
                     <span
@@ -283,14 +286,15 @@ export function ConversationPanel({
                   handleSubmit(e)
                 }
               }}
-              placeholder={placeholder}
+              placeholder={busy ? "Frank is making the music…" : placeholder}
+              disabled={waiting}
               rows={2}
               className={panelRoom ? "max-h-32 min-h-[56px] flex-1 resize-none rounded-lg bg-surface-low px-3 py-3 text-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:ring-1 focus:ring-frank/40 transition-shadow" : "max-h-32 min-h-[56px] flex-1 resize-none rounded-xl bg-raised px-3 py-3 text-base text-ink placeholder:text-ink-3 focus:outline-none focus:ring-1 focus:ring-frank/40 transition-shadow"}
               aria-label="Message to Frank"
             />
             <button
               type="submit"
-              disabled={!input.trim() || isThinking}
+              disabled={!input.trim() || waiting}
               aria-label="Send message"
               className={panelRoom ? "flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-frank text-on-primary transition-all hover:bg-frank/90 hover:scale-105 disabled:bg-surface-high disabled:text-on-surface-variant disabled:scale-100" : "flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-frank text-ground transition-all hover:bg-frank/90 hover:scale-105 disabled:bg-raised disabled:text-ink-3 disabled:scale-100"}
             >

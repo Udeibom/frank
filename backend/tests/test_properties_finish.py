@@ -203,3 +203,91 @@ def test_a_taste_statement_is_not_the_song_description():
 
     assert not intent.looks_like_description("feel", "I hate autotune on my voice, keep it natural")
     assert intent.looks_like_description("feel", "a song for my grandmother who sang to me every night")
+
+
+def test_the_saved_version_records_its_render_choices_and_its_words():
+    from app.services.jobs import beat_runner
+
+    sections, fp = beat.build_beat_plan(FP)
+    profile = {**beat.render_profile(), "engine": 8, "mix_chain": False, "tail_seconds": 0.25}
+    params = beat_runner._arrangement_params(sections, fp, 5, None, {"source": "lyrics_headings"}, profile)
+    assert params["render_profile"] == profile
+    assert params["engine"] == 8 and params["mix_chain"] is False
+    assert params["structure_provenance"] == {"source": "lyrics_headings"}
+
+
+def test_an_edit_keeps_the_saved_render_profile_and_provenance(monkeypatch):
+    from app.services.jobs import beat_runner
+
+    seen: dict = {}
+    monkeypatch.setattr(beat_runner.beat_engine, "rerender_all",
+                        lambda *a, **k: ([], np.zeros((0, 2), dtype=np.int16)))
+    monkeypatch.setattr(beat_runner, "_persist_sync", lambda *a, **k: seen.update(args=a, kwargs=k) or {"id": "v2"})
+    beat_runner._rerender_and_persist_sync("p", [], {}, "Beat v2", 5, None, profile={"engine": 8},
+                                           structure_provenance={"source": "lyrics_headings"})
+    assert seen["kwargs"]["profile"] == {"engine": 8}
+    assert seen["kwargs"]["structure_provenance"] == {"source": "lyrics_headings"}
+
+
+def test_renaming_only_makes_a_new_version_and_keeps_the_old_audio(monkeypatch):
+    import asyncio
+    import copy
+    from types import SimpleNamespace
+
+    import app.db.client as db_client
+    from app.services.jobs import beat_runner
+
+    old = {"id": "v1", "render_url": "https://x/beat.mp3", "label": "Beat v1", "params": {
+        "sections": [{"name": "verse", "label": "Verse"}], "seed": 7, "structure_provenance": {"source": "lyrics"},
+    }}
+    state = {"active_beat_version_id": "v1"}
+    created: list = []
+    inserted: list = []
+
+    async def active(pid):
+        return state
+
+    async def version(vid):
+        return copy.deepcopy(old)
+
+    async def count(pid):
+        return 1
+
+    def create(pid, url, label, params):
+        created.append((pid, url, label, params))
+        return {"id": "v2", "render_url": url, "label": label, "params": params}
+
+    async def update_state(pid, patch):
+        state.update(patch)
+
+    class Table:
+        def select(self, *a, **k):
+            return self
+
+        def eq(self, *a, **k):
+            return self
+
+        def insert(self, row):
+            inserted.append(row)
+            return self
+
+        def execute(self):
+            return SimpleNamespace(data=[{"id": "s1", "stem_type": "section", "section": "verse", "audio_url": "u"}])
+
+    monkeypatch.setattr(beat_runner.projects_db, "get_project_active_state", active)
+    monkeypatch.setattr(beat_runner.projects_db, "update_project_active_state", update_state)
+    monkeypatch.setattr(beat_runner.beat_db, "get_beat_version", version)
+    monkeypatch.setattr(beat_runner.beat_db, "count_beat_versions", count)
+    monkeypatch.setattr(beat_runner.beat_db, "create_beat_version_sync", create)
+    monkeypatch.setattr(db_client, "get_supabase", lambda: SimpleNamespace(table=lambda name: Table()))
+
+    new, changes = asyncio.run(beat_runner._rename_active_sections(
+        "p", [{"op": "rename_section", "section": 0, "label": "Opening"}]
+    ))
+    assert new["id"] == "v2" and state["active_beat_version_id"] == "v2"
+    assert created[0][1] == old["render_url"] and created[0][2] == "Beat v2"
+    assert created[0][3]["sections"][0]["label"] == "Opening"
+    assert created[0][3]["structure_provenance"] == {"source": "lyrics"}
+    assert old["params"]["sections"][0]["label"] == "Verse"
+    assert inserted[0]["beat_version_id"] == "v2" and inserted[0]["audio_url"] == "u"
+    assert changes and "Opening" in changes[0]

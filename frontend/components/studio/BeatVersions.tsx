@@ -19,6 +19,7 @@ interface BeatVersionsProps {
   onSetActive: (versionId: string) => void
   /** Give a version the person's own name, e.g. "before I changed the chorus". */
   onRename?: (versionId: string, label: string) => Promise<void> | void
+  switchDisabled?: boolean
 }
 
 export function beatTrack(v: BeatVersion): Track {
@@ -32,7 +33,7 @@ function whatChanged(v: BeatVersion, isFirst: boolean): string {
   return isFirst ? "Built from the feeling" : "A new version"
 }
 
-export function BeatVersions({ versions, activeVersionId, onSetActive, onRename }: BeatVersionsProps) {
+export function BeatVersions({ versions, activeVersionId, onSetActive, onRename, switchDisabled = false }: BeatVersionsProps) {
   const [editing, setEditing] = useState<string | null>(null)
   const [draft, setDraft] = useState("")
 
@@ -103,7 +104,9 @@ export function BeatVersions({ versions, activeVersionId, onSetActive, onRename 
               ) : (
                 <button
                   onClick={() => onSetActive(v.id)}
-                  className="shrink-0 self-start rounded-md border border-line px-2.5 py-1 text-sm text-ink hover:border-frank/50 hover:text-frank transition-colors"
+                  disabled={switchDisabled}
+                  title={switchDisabled ? "Wait for the change to finish before switching." : undefined}
+                  className="shrink-0 self-start rounded-md border border-line px-2.5 py-1 text-sm text-ink hover:border-frank/50 hover:text-frank transition-colors disabled:cursor-not-allowed disabled:text-ink-3"
                 >
                   Use this
                 </button>

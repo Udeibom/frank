@@ -141,12 +141,12 @@ class RenameSection(_Op):
 class Slower(_Op):
     """The whole song slower (core-path spec 15, requirement 2.2). Changes the speed, not only the drums."""
     op: Literal["slower"]
-    amount: Literal["a_little", "a_lot"] = "a_little"
+    amount: Literal["a_little", "a_lot", "half"] = "a_little"
 
 
 class Faster(_Op):
     op: Literal["faster"]
-    amount: Literal["a_little", "a_lot"] = "a_little"
+    amount: Literal["a_little", "a_lot", "double"] = "a_little"
 
 
 Operation = Annotated[
@@ -174,9 +174,10 @@ def _where(sections: list[SectionPlan], scope: Scope) -> list[SectionPlan]:
     if scope is None:
         return sections
     idx = [scope] if isinstance(scope, int) else list(scope)
-    if not idx or any(not 0 <= i < len(sections) for i in idx):
+    by_index = {s.index: s for s in sections}
+    if not idx or any(i not in by_index for i in idx):
         raise OpError("That part of the song doesn't exist any more.")
-    return [sections[i] for i in dict.fromkeys(idx)]
+    return [by_index[i] for i in dict.fromkeys(idx)]
 
 
 def _name(sections: list[SectionPlan], s: SectionPlan) -> str:
@@ -194,7 +195,7 @@ def _scope_words(sections: list[SectionPlan], scope: Scope) -> str:
     idx = [scope] if isinstance(scope, int) else list(dict.fromkeys(scope))
     if len(idx) == len(sections) and len(sections) > 2:
         return "everywhere"
-    targets = [sections[i] for i in idx]
+    targets = _where(sections, idx)
     if len(targets) > 1 and len({t.name for t in targets}) == 1:
         word = PLAIN_SECTION.get(targets[0].name, targets[0].name)
         every = len(targets) == sum(x.name == targets[0].name for x in sections)
@@ -211,6 +212,18 @@ def _renumber(sections: list[SectionPlan]) -> None:
 
 def _next_uid(sections: list[SectionPlan]) -> int:
     return max((s.uid if s.uid is not None else s.index) for s in sections) + 1000
+
+
+def _next_index(sections: list[SectionPlan]) -> int:
+    return max((s.index for s in sections), default=-1) + 1
+
+
+def _position_of(sections: list[SectionPlan], index: int) -> int:
+    """Where a section numbered `index` sits now; numbers stay fixed until the whole batch is renumbered."""
+    for i, s in enumerate(sections):
+        if s.index == index:
+            return i
+    return sum(1 for s in sections if s.index < index)
 
 
 def _apply(op, sections: list[SectionPlan], seed: int) -> tuple[int, str]:
@@ -294,7 +307,12 @@ def _apply(op, sections: list[SectionPlan], seed: int) -> tuple[int, str]:
         what = PLAIN_PART[op.part] if op.part else "everything"
         return seed, f"I tried a different idea for {what} {_scope_words(sections, op.section)}."
     if isinstance(op, AnotherSong):
-        return derive_seed(seed, "another"), "I made a whole new take on the song, with the same feeling."
+        new_seed = derive_seed(seed, "another")
+        for s in sections:
+            for p in dict.fromkeys([*s.layers, *s.parts]):
+                edit = s.parts.setdefault(p, {})
+                edit["reseed"] = int(edit.get("reseed", 0)) + 1
+        return new_seed, "I made a whole new take on the song, with the same feeling."
     if isinstance(op, Resize):
         s = _where(sections, op.section)[0]
         if not MIN_BARS <= op.bars <= MAX_BARS:
@@ -304,12 +322,11 @@ def _apply(op, sections: list[SectionPlan], seed: int) -> tuple[int, str]:
         return seed, f"I made {_name(sections, s)} {'longer' if longer else 'shorter'}."
     if isinstance(op, Move):
         s = _where(sections, op.section)[0]
-        if not 0 <= op.to < len(sections):
+        if not 0 <= op.to < _next_index(sections):
             raise OpError("I can't move it there.")
         label = _name(sections, s)
         sections.remove(s)
-        sections.insert(op.to, s)
-        _renumber(sections)
+        sections.insert(_position_of(sections, op.to), s)
         return seed, f"I moved {label} to a new place in the song."
     if isinstance(op, Repeat):
         s = _where(sections, op.section)[0]
@@ -317,10 +334,13 @@ def _apply(op, sections: list[SectionPlan], seed: int) -> tuple[int, str]:
             raise OpError("The song is already as long as I can make it.")
         twin = copy.deepcopy(s)
         twin.uid = _next_uid(sections)
+        twin.index = _next_index(sections)
         twin.stems = {}
-        sections.insert(op.section + 1, twin)
+        harmony = (s.parts or {}).get("harmony")
+        if isinstance(harmony, dict):
+            twin.parts["harmony"] = copy.deepcopy(harmony)
+        sections.insert(sections.index(s) + 1, twin)
         label = _name(sections, s)
-        _renumber(sections)
         return seed, f"I played {label} one more time."
     if isinstance(op, RemoveSection):
         s = _where(sections, op.section)[0]
@@ -328,7 +348,6 @@ def _apply(op, sections: list[SectionPlan], seed: int) -> tuple[int, str]:
             raise OpError("That's the only part of the song left.")
         label = _name(sections, s)
         sections.remove(s)
-        _renumber(sections)
         return seed, f"I took {label} out of the song."
     if isinstance(op, RenameSection):
         s = _where(sections, op.section)[0]
@@ -345,7 +364,7 @@ def _apply(op, sections: list[SectionPlan], seed: int) -> tuple[int, str]:
 
 
 SPEED_MIN, SPEED_MAX = 55, 165
-SPEED_STEP = {"a_little": 0.88, "a_lot": 0.75}          # slower; faster is the inverse
+SPEED_STEP = {"a_little": 0.88, "a_lot": 0.75, "half": 0.5, "double": 0.5}  # slower; faster is the inverse
 
 
 def apply_speed(fp: dict, raw: list[dict]) -> tuple[dict, list[dict], list[str]]:
@@ -373,10 +392,17 @@ def apply_speed(fp: dict, raw: list[dict]) -> tuple[dict, list[dict], list[str]]
         slower = isinstance(speed[0], Slower)
         raise OpError(f"It's already as {'slow' if slower else 'fast'} as I can make it while it still holds together.")
     out["tempo_bpm"] = new
-    change = (start - new) / start
-    size = "a lot" if abs(change) >= 0.2 else "a little"
-    word = "slower" if new < start else "faster"
-    return out, rest, [f"I made the whole song {size} {word}: every part and your tune now move at the new speed."]
+    amounts = {o.amount for o in speed}
+    ratio = new / start
+    if amounts <= {"half"} or (all(isinstance(o, Slower) for o in speed) and ratio <= 0.6):
+        size = "half as fast"
+    elif amounts <= {"double"} or (all(isinstance(o, Faster) for o in speed) and ratio >= 1.5):
+        size = "twice as fast"
+    elif abs(1.0 - ratio) >= 0.2:
+        size = "a lot " + ("slower" if new < start else "faster")
+    else:
+        size = "a little " + ("slower" if new < start else "faster")
+    return out, rest, [f"I made the whole song {size}: every part and your tune now move at the new speed."]
 
 
 def apply_operations(sections: list[SectionPlan], seed: int, raw: list[dict]) -> tuple[list[SectionPlan], int, list[str]]:
@@ -422,15 +448,15 @@ part is one of: drums, bass, keys, melody, pad, strings, arp.
 - {"op": "repeat", "section": N}                   play it one more time right after
 - {"op": "remove_section", "section": N}
 - {"op": "rename_section", "section": N, "label": "NAME"}   rename only that section
-- {"op": "slower", "amount": "a_little" or "a_lot"}   the WHOLE SONG at a slower speed (the only way to slow it)
-- {"op": "faster", "amount": "a_little" or "a_lot"}   the whole song at a faster speed
+- {"op": "slower", "amount": "a_little", "a_lot" or "half"}   the WHOLE SONG at a slower speed (the only way to slow it)
+- {"op": "faster", "amount": "a_little", "a_lot" or "double"}   the whole song at a faster speed
 When the person talks about speed, pace, "too fast", "too slow", "rushed" or "dragging", use slower or faster.
 Loosening the drums or making parts simpler does NOT change the speed; never say it does.
 """
 
 
 def apply_audible(
-    sections: list[SectionPlan], seed: int, raw: list[dict], fp: dict, lead=None
+    sections: list[SectionPlan], seed: int, raw: list[dict], fp: dict, lead=None, profile: dict | None = None
 ) -> tuple[list[SectionPlan], int, list[str], list[int]]:
     """
     apply_operations, then check the song really sounds different (composition only, no audio). Some sounds and
@@ -444,7 +470,7 @@ def apply_audible(
     audible = [o for o in parse(raw) if not isinstance(o, RenameSection)]
     if not audible:
         return new, new_seed, changes, []
-    before, after = score_of(sections, fp, seed, lead), score_of(new, fp, new_seed, lead)
+    before, after = score_of(sections, fp, seed, lead, profile), score_of(new, fp, new_seed, lead, profile)
     if before == after:
         raise OpError("That's already how it sounds there, so nothing would change. Want to try something else?")
     a = {(uid, part): v for (uid, _, part), v in before.items()}

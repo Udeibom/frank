@@ -14,6 +14,7 @@ sections can be addressed individually later.
 
 from __future__ import annotations
 import asyncio
+import copy
 import json
 import logging
 from dataclasses import replace
@@ -52,17 +53,19 @@ def _lead_used(version: dict) -> bool:
 
 def _arrangement_params(
     sections: list[beat_engine.SectionPlan], fp: dict, seed: int, lead: lead_mod.Lead | None = None,
-    structure_provenance: dict | None = None,
+    structure_provenance: dict | None = None, profile: dict | None = None,
 ) -> dict:
     """Serialize the arrangement into JSON for beat_versions.params."""
     style = pick_style(fp)
+    profile = profile or beat_engine.render_profile()
     return {
         "fingerprint": fp,
         # Where bar 1 falls in the singer's recording, for music built from their singing (core-path spec 15, 8)
         "start_s": float(fp.get("music_start_s") or 0.0),
-        "engine": beat_engine.ENGINE_VERSION,
+        "engine": profile["engine"],
+        "render_profile": profile,
         "structure_provenance": structure_provenance or {"source": "stored_arrangement"},
-        "mix_chain": True,
+        "mix_chain": profile["mix_chain"],
         "seed": seed,
         "lead": lead.to_dict() if lead else None,
         "lead_info": beat_engine.lead_info(sections, lead, fp),
@@ -104,7 +107,8 @@ def _render_and_persist_sync(
     log_memory("beat: rendered")
     fp = beat_engine.fp_utils.normalize(fingerprint)
     return _persist_sync(project_id, sections, mixes, full, fp, label, seed, lead, song_gain=report.get("song_gain"),
-                         section_gains=report.get("section_gains"), structure_provenance=structure_provenance)
+                          section_gains=report.get("section_gains"), structure_provenance=structure_provenance,
+                          profile=beat_engine.render_profile())
 
 
 def _rerender_and_persist_sync(
@@ -116,13 +120,15 @@ def _rerender_and_persist_sync(
     lead: lead_mod.Lead | None = None,
     changes: list[str] | None = None,
     operations: list[dict] | None = None,
+    profile: dict | None = None,
+    structure_provenance: dict | None = None,
 ) -> dict:
     """Re-render an edited arrangement and persist it, all in one thread."""
     report: dict = {}
-    mixes, full = beat_engine.rerender_all(sections, fp, seed, lead, report=report)
+    mixes, full = beat_engine.rerender_all(sections, fp, seed, lead, report=report, profile=profile)
     return _persist_sync(
         project_id, sections, mixes, full, fp, label, seed, lead, changes, operations, song_gain=report.get("song_gain"),
-        section_gains=report.get("section_gains"),
+        section_gains=report.get("section_gains"), profile=profile, structure_provenance=structure_provenance,
     )
 
 
@@ -140,6 +146,7 @@ def _persist_sync(
     song_gain: float | None = None,
     section_gains: list[float] | None = None,
     structure_provenance: dict | None = None,
+    profile: dict | None = None,
 ) -> dict:
     """
     Upload the assembled render + one mixed file per section, and write records.
@@ -152,7 +159,7 @@ def _persist_sync(
     full_mp3 = to_mp3_bytes(full_audio)
     render_url = upload_audio("beats", full_mp3, extension="mp3", name_prefix="beat")
 
-    params = _arrangement_params(sections, fp, seed, lead, structure_provenance)
+    params = _arrangement_params(sections, fp, seed, lead, structure_provenance, profile)
     if changes:
         params["changes"] = changes            # what this version changed, in plain words
         params["operations"] = operations or []
@@ -308,9 +315,14 @@ async def run_full_beat_job(
         raise exc
 
 
+class _Arrangement(tuple):
+    pass
+
+
 async def _load_active_arrangement(project_id: str) -> tuple[list, dict, int, lead_mod.Lead | None]:
     """
-    Load the active beat version's arrangement. Returns (sections, fp, seed, lead).
+    Load the active beat version's arrangement. Returns (sections, fp, seed, lead), with the version's saved
+    render profile and structure provenance attached for callers that write a new version.
     Raises if there is no active beat to edit.
     """
     state = await projects_db.get_project_active_state(project_id)
@@ -324,7 +336,10 @@ async def _load_active_arrangement(project_id: str) -> tuple[list, dict, int, le
         seed = beat_engine.default_seed(fp)   # beats saved before seeds existed
     stored = beat_engine.lead_from_params(version["params"])
     fp, lead = await _follow_newest_tune(project_id, fp, stored)
-    return sections, fp, seed, lead
+    loaded = _Arrangement((sections, fp, seed, lead))
+    loaded.profile = beat_engine.profile_from_params(version["params"])
+    loaded.structure_provenance = (version["params"] or {}).get("structure_provenance")
+    return loaded
 
 
 async def _follow_newest_tune(
@@ -354,7 +369,8 @@ async def lengthen_to_voice(project_id: str) -> str | None:
     if voice_s <= 0:
         return None
     try:
-        sections, fp, seed, lead = await _load_active_arrangement(project_id)
+        loaded = await _load_active_arrangement(project_id)
+        sections, fp, seed, lead = loaded
     except ValueError:
         return None
     bpm = float(fp.get("tempo_bpm") or 90)
@@ -367,8 +383,11 @@ async def lengthen_to_voice(project_id: str) -> str | None:
     line = "Your singing went on after the music ended, so I made the music longer to carry you to the end."
     count = await beat_db.count_beat_versions(project_id)
     async with _one_at_a_time:
-        version = await asyncio.to_thread(_rerender_and_persist_sync, project_id, longer, fp, f"Beat v{count + 1}",
-                                          seed, lead, [line], [{"op": "lengthen_to_voice"}])
+            version = await asyncio.to_thread(
+                _rerender_and_persist_sync, project_id, longer, fp, f"Beat v{count + 1}", seed, lead, [line],
+                [{"op": "lengthen_to_voice"}], profile=getattr(loaded, "profile", None),
+                structure_provenance=getattr(loaded, "structure_provenance", None),
+            )
     await projects_db.update_project_active_state(project_id, {"active_beat_version_id": version["id"]})
     return line
 
@@ -408,7 +427,7 @@ async def _rename_active_sections(project_id: str, operations: list[dict]) -> tu
     version = await beat_db.get_beat_version(version_id)
     if not version:
         raise ops_mod.OpError("I can't find that version of the beat.")
-    params = version.get("params") or {}
+    params = copy.deepcopy(version.get("params") or {})
     sections = params.get("sections") or []
     changes: list[str] = []
     for op in ops_mod.parse(operations):
@@ -425,9 +444,22 @@ async def _rename_active_sections(project_id: str, operations: list[dict]) -> tu
         sections[op.section]["label"] = label
         changes.append(f"I called {old} “{label}”.")
     params["sections"] = sections
-    get_supabase().table("beat_versions").update({"params": params}).eq("id", version_id).execute()
-    version["params"] = params
-    return version, changes
+    params["changes"] = changes
+    params["operations"] = operations
+    label = f"Beat v{await beat_db.count_beat_versions(project_id) + 1}"
+    supabase = get_supabase()
+    new_version = beat_db.create_beat_version_sync(project_id, version["render_url"], label, params)
+    stems = supabase.table("beat_stems").select("*").eq("beat_version_id", version_id).execute().data or []
+    for stem in stems:
+        supabase.table("beat_stems").insert({
+            "project_id": project_id,
+            "beat_version_id": new_version["id"],
+            "stem_type": stem.get("stem_type"),
+            "section": stem.get("section"),
+            "audio_url": stem.get("audio_url"),
+        }).execute()
+    await projects_db.update_project_active_state(project_id, {"active_beat_version_id": new_version["id"]})
+    return new_version, changes
 
 
 async def run_operations_job(job_id: str, project_id: str, operations: list[dict]) -> None:
@@ -440,7 +472,8 @@ async def run_operations_job(job_id: str, project_id: str, operations: list[dict
 
     try:
         await jobs_db.mark_processing(job_id)
-        sections, fp, seed, lead = await _load_active_arrangement(project_id)
+        loaded = await _load_active_arrangement(project_id)
+        sections, fp, seed, lead = loaded
         try:
             # Speed first (core-path spec 15, 2.2): it changes the whole song, not one part.
             fp, rest, changes = ops_mod.apply_speed(fp, operations)
@@ -455,7 +488,9 @@ async def run_operations_job(job_id: str, project_id: str, operations: list[dict
                 )
                 return
             if rest:
-                sections, seed, more, _ = ops_mod.apply_audible(sections, seed, rest, fp, lead)
+                sections, seed, more, _ = ops_mod.apply_audible(
+                    sections, seed, rest, fp, lead, profile=getattr(loaded, "profile", None)
+                )
                 changes += more
         except ops_mod.OpError as exc:
             await jobs_db.mark_failed(job_id, str(exc))
@@ -468,7 +503,9 @@ async def run_operations_job(job_id: str, project_id: str, operations: list[dict
         label = f"Beat v{count + 1}"
         async with _one_at_a_time:
             version = await asyncio.to_thread(
-                _rerender_and_persist_sync, project_id, sections, fp, label, seed, lead, changes, operations
+                _rerender_and_persist_sync, project_id, sections, fp, label, seed, lead, changes, operations,
+                profile=getattr(loaded, "profile", None),
+                structure_provenance=getattr(loaded, "structure_provenance", None),
             )
         await projects_db.update_project_active_state(project_id, {"active_beat_version_id": version["id"]})
         await jobs_db.mark_complete(
@@ -499,10 +536,11 @@ def _parts_sync(project_id: str, version: dict) -> dict:
     seed = params.get("seed")
     seed = seed if isinstance(seed, int) else beat_engine.default_seed(fp)
     lead = beat_engine.lead_from_params(params)          # the tune THIS version was built with
+    profile = beat_engine.profile_from_params(params)
     gains, song_gain = params.get("section_gains"), params.get("song_gain")
     if not gains or song_gain is None or len(gains) != len(sections):
         report: dict = {}
-        beat_engine.render_song(sections, fp, seed, lead=lead, report=report)
+        beat_engine.render_song(sections, fp, seed, lead=lead, report=report, profile=profile)
         gains, song_gain = report["section_gains"], report["song_gain"]
     urls: dict[str, str] = {}
 
@@ -512,7 +550,7 @@ def _parts_sync(project_id: str, version: dict) -> dict:
         urls[name] = url
 
     log_memory("parts: start")
-    beat_engine.render_parts(sections, fp, seed, lead, gains, song_gain, on_part)
+    beat_engine.render_parts(sections, fp, seed, lead, gains, song_gain, on_part, profile=profile)
     log_memory("parts: rendered")
     old = [s for s in beat_db.list_part_stems_sync(project_id) if s["beat_version_id"] != version["id"]]
     if old:
@@ -577,7 +615,8 @@ async def run_accompany_job(job_id: str, project_id: str) -> None:
 
     try:
         await jobs_db.mark_processing(job_id)
-        sections, fp, seed, lead = await _load_active_arrangement(project_id)
+        loaded = await _load_active_arrangement(project_id)
+        sections, fp, seed, lead = loaded
         if lead is None:
             await jobs_db.mark_failed(job_id, "I need your tune first. Hum it to me in the Feeling room, then I can write a part around it.")
             return
@@ -600,8 +639,11 @@ async def run_accompany_job(job_id: str, project_id: str) -> None:
         count = await beat_db.count_beat_versions(project_id)
         label = f"Beat v{count + 1}"
         async with _one_at_a_time:
-            version = await asyncio.to_thread(_rerender_and_persist_sync, project_id, sections, fp, label, seed, lead,
-                                              changes, [{"op": "accompany"}])
+            version = await asyncio.to_thread(
+                _rerender_and_persist_sync, project_id, sections, fp, label, seed, lead, changes, [{"op": "accompany"}],
+                profile=getattr(loaded, "profile", None),
+                structure_provenance=getattr(loaded, "structure_provenance", None),
+            )
         await projects_db.update_project_active_state(project_id, {"active_beat_version_id": version["id"]})
         await asyncio.to_thread(provenance.note, project_id, "beat", version["id"], "accompaniment")
         await jobs_db.mark_complete(job_id, {"beat_version_id": version["id"], "render_url": version["render_url"],
@@ -652,8 +694,12 @@ def _follow_sync(project_id: str, take: dict | None, vocal_url: str, lyrics: str
     key_name, mode = acc.key.split(" ", 1)
     fp = {**fp, "key": acc.key, "mode": mode, "music_start_s": round(grid.start_s, 4), "follows_voice": True}
     fp.pop("key_from_tune", None)
-    version = _rerender_and_persist_sync(project_id, acc.sections, fp, label, seed, None, [FOLLOWED],
-                                         [{"op": "follow_voice", "how": how}])
+    sung_params = (sung_over or {}).get("params") or {}
+    version = _rerender_and_persist_sync(
+        project_id, acc.sections, fp, label, seed, None, [FOLLOWED], [{"op": "follow_voice", "how": how}],
+        profile=beat_engine.profile_from_params(sung_params),
+        structure_provenance=sung_params.get("structure_provenance"),
+    )
     return {"version": version, "how": how, "bpm": grid.bpm, "sections": [s.name for s in acc.sections],
             "start_s": grid.start_s}
 

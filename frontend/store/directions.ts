@@ -71,7 +71,7 @@ async function fetchAll(projectId: string, set: Set, get: Get): Promise<void> {
       waveform: known.get(r.id)?.waveform ?? null,
       note: known.get(r.id)?.note,
       setAside: known.get(r.id)?.setAside,
-      seed: known.get(r.id)?.seed,
+      seed: r.seed ?? known.get(r.id)?.seed,
     }))
     const inFlight = s.directions.filter((d) => d.status !== "ready")
     return { directions: renumber([...fromServer, ...inFlight]), loaded: true }
