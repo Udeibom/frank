@@ -86,6 +86,11 @@ export default function MusicPage() {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [stageText, setStageText] = useState("")
   const [stagedEdits, setStagedEdits] = useState<StagedBeatEdit[]>([])
+  /** Set by handleSetActive/adoptVersion so the next revision-triggered
+   * loadInitial doesn't run: the version was just set by user action, and
+   * a re-fetch could race and overwrite the selection with the DB's
+   * (stale) pointer. Cleared on the pass after. */
+  const skipNextLoadRef = useRef(false)
 
   const historyRef = useRef<ConversationMessage[]>([])
   const jobTokenRef = useRef(0)
@@ -124,6 +129,7 @@ export default function MusicPage() {
       setVersions(vs)
       const v = findBeatVersion(vs, versionId)
       if (!v) throw new Error("I couldn't find the new version in your music yet. Want to try loading it again?")
+      skipNextLoadRef.current = true
       setActiveVersion(v)
       updateActiveState({ active_beat_version_id: v.id })
       return v
@@ -157,6 +163,13 @@ export default function MusicPage() {
   }, [projectId, activeState?.active_beat_version_id])
 
   useEffect(() => {
+    // A version was just set by user action (handleSetActive, adoptVersion):
+    // the re-fetch that this revision bump would trigger would race the
+    // user's own selection. Skip this pass; the next revision runs normally.
+    if (skipNextLoadRef.current) {
+      skipNextLoadRef.current = false
+      return
+    }
     void loadSong(projectId)
     void loadInitial()
   }, [projectId, revision, loadSong, loadInitial])
@@ -195,6 +208,7 @@ export default function MusicPage() {
       const v = findBeatVersion(vs, madeId)
       if (!v) throw new Error("I couldn't find the new version in your music yet. Want to try loading it again?")
       setVersions(vs)
+      skipNextLoadRef.current = true
       setActiveVersion(v)
       updateActiveState({ active_beat_version_id: v.id })
       adoptedId = v.id
@@ -373,6 +387,7 @@ export default function MusicPage() {
     supersedeJob()
     try {
       await setActiveBeatVersion(projectId, versionId)
+      skipNextLoadRef.current = true
       updateActiveState({ active_beat_version_id: versionId })
       const vs = await listBeatVersions(projectId)
       setVersions(vs)
@@ -460,6 +475,10 @@ export default function MusicPage() {
       : "Play it, then change anything. Press a part in a section to make it busier, simpler or leave it out.")
     aside = startedFrom ? [lead, "Play it, then change anything."].filter(Boolean).join(" ") : lead ?? undefined
     answers = [
+      {
+        label: "Different take",
+        onClick: () => void runJob(() => applyBeatOperations(projectId, [{ op: "another_song" }]), "Building a whole new take from the same feeling. This takes about a minute.", null),
+      },
       ...(hasVoice && !follows
         ? [{
             label: "Build the music around my singing",

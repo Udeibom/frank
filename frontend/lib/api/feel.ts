@@ -123,7 +123,10 @@ export function feelErrorDetail(err: unknown, fallback: string): string {
     if (err.status === 422 || err.status === 400) return err.detail || fallback
     if (err.detail) return err.detail
   }
-  if (err instanceof Error && err.message) return err.message
+  if (err instanceof DOMException && err.name === "AbortError") {
+    return "That took too long to answer — the connection dropped it. Say it again?"
+  }
+  if (err instanceof Error && err.message && !err.message.includes("aborted without reason")) return err.message
   return fallback
 }
 

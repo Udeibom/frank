@@ -62,8 +62,17 @@ export function findBeatVersion(versions: BeatVersion[], versionId: string | nul
 }
 
 export function beatErrorDetail(err: unknown, fallback: string): string {
+  // The browser's raw abort message ("signal is aborted without reason") must
+  // never reach the person. A dropped connection or a slow reply reads as a
+  // plain sentence, not a DOMException.
+  if (err instanceof DOMException && err.name === "AbortError") {
+    return "That took too long to answer — the connection dropped it. Say it again?"
+  }
+  if (err instanceof Error && err.name === "AbortError") {
+    return "That took too long to answer — the connection dropped it. Say it again?"
+  }
   if (err instanceof ApiError && err.detail) return err.detail
-  if (err instanceof Error && err.message) return err.message
+  if (err instanceof Error && err.message && !err.message.includes("aborted without reason")) return err.message
   return fallback
 }
 

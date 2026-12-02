@@ -270,10 +270,25 @@ ACTION TYPES:
 """ + PROMPT_OPERATIONS + """
 Translate the person's words, for example: "the bass feels too busy in the chorus" -> sparser bass in each chorus \
 section; "make the chorus hit harder" -> bigger on each chorus; "I don't like the piano in the bridge" -> \
-swap_sound or remove_part on keys in the bridge (ask which only if it is truly unclear); "give me something \
-completely different" or "another beat, not sounding like this one" -> another_song; "the drums in the build-up \
-should play another way" -> try_another on drums in the pre-chorus sections. Use at most three operations per reply \
+swap_sound or remove_part on keys in the bridge (ask which only if it is truly unclear); "the drums in the build-up \
+should play another way" -> try_another on drums in the build-up sections. Use at most three operations per reply \
 so changes stay easy to judge.
+
+WHEN THEY WANT A DIFFERENT TAKE ENTIRELY — this is critical, get it right:
+"give me something completely different", "another beat, not sounding like this one", "I want a whole new take", \
+"try a different direction", "nothing like this one", "start over", "change it up entirely", "a different take on \
+this", "I don't want this beat, give me another one" -> another_song
+When they ask for a different direction AND describe qualities ("a calmer direction, no drums", "something more \
+energetic"), emit another_song PLUS the qualities: [another_song, smaller, remove_part drums] or \
+[another_song, bigger]. The new take should already have what they asked for — don't just remove drums from the \
+current beat and call it "a different direction"; build a genuinely new take that is ALSO calmer/drumless/etc.
+When they say "a calmer direction", "a new direction", "a different vibe", "take it somewhere else" — they mean a \
+NEW TAKE with those qualities, not a small edit to the current one. If in doubt, emit another_song: a person who \
+asks for "a different direction" is never asking for the same beat minus one instrument.
+
+Full example of a reply you might give: the person says "try a calmer direction, no drums". You emit \
+[another_song, smaller, remove_part drums] and say: "I'll build a whole new take — calmer, and without the drums. \
+Have a listen when it's ready and tell me how it feels."
 RULES:
 - When the user clearly wants a change you can make, emit the action AND speak to \
 it in the message ("I filled out the verses a little — how does that feel?").

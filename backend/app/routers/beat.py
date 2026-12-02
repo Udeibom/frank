@@ -24,7 +24,6 @@ from app.services.llm.prompts import (
     BEAT_ROOM_SYSTEM,
     build_beat_room_messages,
     drum_idea_sections,
-    wants_another_song,
     wants_drum_idea,
 )
 from app.services.jobs.beat_runner import run_full_beat_job, run_operations_job
@@ -174,10 +173,6 @@ async def beat_conversation(
             actions.append(ConversationAction(type="beat_operations", params={
                 "operations": [{"op": "try_another", "part": "drums", "section": where}],
             }))
-            deterministic = True
-        elif wants_another_song(body.message):
-            result["message"] = "I'll build a whole new take with the same feeling — listen and tell me how it feels."
-            actions.append(ConversationAction(type="beat_operations", params={"operations": [{"op": "another_song"}]}))
             deterministic = True
     stated_order = parse_section_order(body.message)
     stated_structure_id = None
