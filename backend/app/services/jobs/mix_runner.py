@@ -173,6 +173,13 @@ async def _resolve_layers(project_id: str) -> dict:
         vocal_url = resolve_vocal_url(active_comp, active_take)
 
         beat_vid = state.get("active_beat_version_id")
+        if not beat_vid:
+            # The active pointer is missing (project pre-dates the pointer, or
+            # the beat job wrote the row but hadn't written the pointer yet when
+            # the mix job was dispatched). Fall back to the newest beat version.
+            rows = await beat_db.list_beat_versions(project_id)
+            if rows:
+                beat_vid = rows[0]["id"]   # list_beat_versions orders by created_at DESC
         if beat_vid:
             bv = await beat_db.get_beat_version(beat_vid)
             if bv:
@@ -191,10 +198,10 @@ async def _resolve_layers(project_id: str) -> dict:
             break
 
     parts: dict[str, str] = {}
-    if state and state.get("active_beat_version_id"):
+    if beat_vid:
         from app.services.jobs.beat_runner import cached_parts
 
-        parts = await asyncio.to_thread(cached_parts, project_id, state["active_beat_version_id"])
+        parts = await asyncio.to_thread(cached_parts, project_id, beat_vid)
     return {
         "vocal_url": vocal_url,
         "beat_url": beat_url,

@@ -200,8 +200,18 @@ export default function MixRoomPage() {
       }
 
       // Auto-assemble the first mix once, when both parts exist and none yet.
+      // Guard: ensure the active beat pointer is settled before firing so the
+      // backend always mixes the beat the user built, not an older one.
+      // We take the most-recent beat (beats[0]) as the source of truth — the
+      // same one the Music room shows — and write it into the shared store if
+      // the store hasn't caught up yet. The backend _resolve_layers also falls
+      // back to newest-beat-row, so both sides are consistent.
       if (mixes.length === 0 && haveVocal && haveBeat && !autoAssembledRef.current) {
         autoAssembledRef.current = true
+        const latestBeatId = beats[0]?.id
+        if (latestBeatId && !activeState?.active_beat_version_id) {
+          updateActiveState({ active_beat_version_id: latestBeatId })
+        }
         doRender(mixParamsRef.current)
       }
     }).catch(() => {
