@@ -162,8 +162,8 @@ export default function LandingPage() {
           <em style={{ color: "rgb(var(--frank))" }}>Let&apos;s get it out.</em>
         </h1>
         <p className="mx-auto mt-6 max-w-xl text-base text-ink-2 leading-relaxed landing-fade landing-fade-2">
-          Frank is your co-writer, session band, vocal producer, and tape mastering engineer. From a
-          hummed note or half-written notebook line to a finished 24-bit record — in five collaborative rooms.
+          Frank is your co-writer, session band, vocal producer, and mastering engineer. From a
+          hummed note or half-written notebook line to a finished song — in seven collaborative rooms.
         </p>
         {/* Error message */}
         {error && (
@@ -230,33 +230,38 @@ export default function LandingPage() {
             {[
               {
                 n: "01", material: "WORDS", color: "rgb(var(--words))",
-                name: "The Lyricist's Desk",
+                name: "Write your words",
                 body: "Type whatever is in your head. Frank finds structure and suggests rhymes that don't make you feel silly for writing them.",
               },
               {
                 n: "02", material: "FEELING", color: "rgb(var(--feel))",
-                name: "Vibe & Harmonic Direction",
-                body: "No dropdown menus for 128 synths. Tell Frank 'slow and warm' or 'urgent and bright' and he auditions three emotionally distinct harmonic directions in real time.",
+                name: "Find the feeling",
+                body: "Tell Frank how the song should feel, or hum it, or tap a rhythm. Frank plays you short sounds and finds the direction your ear wants.",
               },
               {
                 n: "03", material: "MUSIC", color: "rgb(var(--music))",
-                name: "Plain-English Arrangement",
-                body: "A transparent bar-by-bar arrangement. Click on any cell, tell Frank the vibe or simply 'Fuller' and 'Calmer'. Sections build themselves.",
+                name: "Build the music",
+                body: "A section-by-section view. Click any part, tell Frank 'fuller' or 'calmer'. Frank can also build the music around your singing — your speed, your bar lines, your chords.",
               },
               {
                 n: "04", material: "VOICE", color: "rgb(var(--voice))",
-                name: "Safe Vocal Booth & Comping",
-                body: "Sing directly into your microphone. Frank counts you in, keeps every take safe, tunes within ear-plausible ranges, and locks your signature without sounding engineered.",
+                name: "Record your voice",
+                body: "Sing into your microphone. Frank counts you in, keeps every take, tunes to your song's own notes, removes room noise, and builds a harmony from your own voice.",
               },
               {
                 n: "05", material: "BLEND", color: "rgb(var(--ink-2))",
-                name: "Tape Mastering & Stem Export",
-                body: "No decibels or fader readings. Simply say 'more compressed' or 'warmer bass'. Frank masters to professional -14LUFS and produces 24-bit WAV with isolated stems.",
+                name: "Shape the sound",
+                body: "Tell Frank what to change — 'the piano is too loud in the bridge', 'warmer'. Add a real recorded atmosphere. Raise or lower a part by holding your hand in front of the camera.",
               },
               {
                 n: "06", material: "FINISH", color: "rgb(var(--ink-2))",
-                name: "Master & Release",
-                body: "A last listen, then it's yours. Download your song in 24-bit, grab individual stems, or take Frank's one surprise idea before you go.",
+                name: "Take it with you",
+                body: "Frank asks if the song matches what you first described. Then it finishes to streaming loudness. Download the song, its separate parts, or its notes for any music app.",
+              },
+              {
+                n: "07", material: "YOURS", color: "rgb(var(--ink-2))",
+                name: "What makes it yours",
+                body: "Your own words and images for the song, what to keep and what you turned down. Frank's whole team reads this so every change protects what makes it yours.",
               },
             ].map(({ n, material, color, name, body }) => (
               <div key={n} className="rounded-md border border-line bg-surface p-5 flex flex-col gap-3 transition-colors hover:border-line hover:bg-raised">
@@ -322,7 +327,7 @@ export default function LandingPage() {
                   "Including the feeling & melody: Frank learns the orchestration with you.",
                   "Complete vocal anatomy: edit every lyric, bar by bar in real time.",
                   "Learned vocal texture — compact, polished — without pitch correction artifacts.",
-                  "24-bit master in one exportable stereo mix plus isolated stems.",
+                  "One finished song in one exportable mix plus every instrument on its own.",
                 ],
               },
             ].map(({ label, tag, bad, items }) => (
@@ -372,7 +377,7 @@ export default function LandingPage() {
               },
               {
                 tag: "SILVER POP", title: "Silver Lake Fog", by: "Marco • Los Angeles, CA", time: "3:04",
-                quote: "\"Started with 4 lines in my Notes app. Frank suggested 70 BPM grooves and dreamy Rhodes studies that filled the room on a Sunday morning.\"",
+                quote: "\"Started with 4 lines in my Notes app. Frank found the upright piano feel and the gentle groove I was searching for. It filled the room on a Sunday morning.\"",
                 stats: "4:17 • Eb+ • 2 TAKES BEFORE SCORED",
               },
               {
@@ -444,8 +449,8 @@ export default function LandingPage() {
               {[
                 { label: "Vocal Arrangement", color: "rgb(var(--words))", text: "Prefers intimate, near-mic vocal delivery with gentle lower-octave harmonies in choruses." },
                 { label: "Sonic Atmosphere", color: "rgb(var(--music))", text: "Gravitates toward analog warmth, subtle vinyl dust, upright felt piano, and sparse midnight pulse rhythms." },
-                { label: "Tempo & Groove", color: "rgb(var(--feel))", text: "Comfortable with relaxed walking paces between 76 and 84 BPM, favoring unhurried cadences." },
-                { label: "Mastering Target", color: "rgb(var(--ok))", text: "Balanced streaming loudness with healthy -1.4dB true peak ceiling to avoid digital clipping." },
+                { label: "Feel & Pace", color: "rgb(var(--feel))", text: "Comfortable with relaxed walking paces, favoring unhurried cadences." },
+                { label: "Finishing Target", color: "rgb(var(--ok))", text: "Balanced streaming loudness, clean and open, without crushing the life out of it." },
               ].map(({ label, color, text }) => (
                 <div key={label} className="rounded-md border border-line bg-surface p-3">
                   <p className="mb-1 font-mono text-[10px] uppercase tracking-wider" style={{ color }}>{label}</p>
@@ -503,11 +508,11 @@ export default function LandingPage() {
               onClick={() => goTo("rooms")}
               className="flex min-h-12 items-center justify-center rounded-md border border-line px-6 py-3 text-sm text-ink-2 transition-colors hover:text-ink"
             >
-              Explore All 6 Rooms
+            Explore All 7 Rooms
             </button>
           </div>
           <p className="font-mono text-[11px] uppercase tracking-widest text-ink-3">
-            Works in Chrome • Safari • No Installation • Export 24-bit Stems Anytime
+            Works in Chrome • Safari • No Installation • Download Your Song Anytime
           </p>
         </div>
       </section>
@@ -555,12 +560,13 @@ export default function LandingPage() {
                 The Production Rooms
               </span>
               {[
-                ["Room 1: Words", "Lyricist Deck"],
-                ["Room 2: Feeling", "Vibe & Chords"],
-                ["Room 3: Music", "Arrangement"],
-                ["Room 4: Voice", "Mic Booth"],
-                ["Room 5: Blend", "Mixer Rack"],
-                ["Room 6: Finish", "Tape Master"],
+                ["Room 1: Words", "Write your words"],
+                ["Room 2: Feeling", "Find the feeling"],
+                ["Room 3: Music", "Build the music"],
+                ["Room 4: Voice", "Record your voice"],
+                ["Room 5: Blend", "Shape the sound"],
+                ["Room 6: Finish", "Take it with you"],
+                ["Room 7: Yours", "What makes it yours"],
               ].map(([room, label]) => (
                 <div key={room} className="flex items-center justify-between border-b border-line/10 py-1">
                   <span className="text-xs text-ink-2">{room}</span>

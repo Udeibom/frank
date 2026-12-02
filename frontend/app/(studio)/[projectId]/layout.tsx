@@ -7,7 +7,7 @@
  * rooms. Each room fills the stage and lays it out however its work needs.
  *
  * It also re-syncs the shared state every time the user moves between rooms (the pathname changes but this
- * layout does NOT remount across sibling routes). That keeps all six rooms looking at one live view of the
+ * layout does NOT remount across sibling routes). That keeps all seven rooms looking at one live view of the
  * song, so a vocal recorded in the Voice room is immediately known to the Music and Blend rooms.
  */
 

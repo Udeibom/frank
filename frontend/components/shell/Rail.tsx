@@ -1,13 +1,13 @@
 "use client"
 
 /**
- * Rail: the six rooms, always reachable, by plain names. It carries no status marks: the Song Strip owns
+ * Rail: the seven rooms, always reachable, by plain names. It carries no status marks: the Song Strip owns
  * "what is in the song". Route slugs keep their original names so links and saved state do not break.
  */
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { Download, Drum, Mic2, PenLine, SlidersHorizontal, Sparkles, type LucideIcon } from "lucide-react"
+import { Download, Drum, Mic2, PenLine, SlidersHorizontal, Sparkles, User, type LucideIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { YouMenu } from "@/components/shell/YouMenu"
 
@@ -27,6 +27,7 @@ const ROOMS: Room[] = [
   { slug: "voice",  name: "Voice",   icon: Mic2,              bar: "bg-voice",  activeText: "text-voice"  },
   { slug: "mix",    name: "Blend",   icon: SlidersHorizontal, bar: "bg-ink-2",  activeText: "text-ink"    },
   { slug: "export", name: "Finish",  icon: Download,          bar: "bg-ink-2",  activeText: "text-ink"    },
+  { slug: "yours",  name: "Yours",   icon: User,              bar: "bg-ink-2",  activeText: "text-ink"    },
 ]
 
 function RoomLink({ room, href, active, mobile }: { room: Room; href: string; active: boolean; mobile: boolean }) {
