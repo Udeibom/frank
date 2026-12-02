@@ -96,6 +96,18 @@ async def _run(job: dict) -> None:
     try:
         fn = dispatch.resolve(payload["runner"])
         args = await asyncio.to_thread(dispatch.unstage, payload.get("args") or [])
+        # Fail early with a clear log if the number of staged args doesn't match the runner's
+        # signature — this catches "worker code is older than the API" immediately instead of
+        # letting the job silently swallow a TypeError and show FAILED_PLAINLY to the user.
+        import inspect
+        sig = inspect.signature(fn)
+        expected = len(sig.parameters) - 1   # subtract job_id, which is passed separately
+        if len(args) != expected:
+            log.error(
+                "job %s %s arg count mismatch: runner expects %d but payload has %d — "
+                "redeploy worker code with tools/spaces/deploy.py ears",
+                job_id, payload["runner"], expected, len(args),
+            )
         log.info("job %s %s starting", job_id, payload["runner"])
         await fn(job_id, *args)
     except Exception:  # noqa: BLE001 - runners record their own plain failure; this only catches the rest
