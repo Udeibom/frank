@@ -325,7 +325,7 @@ export default function MixRoomPage() {
         : { label: "Build the music", onClick: () => router.push(`/${projectId}/beat`), primary: true },
     ]
   } else if (hasMix) {
-    note = "This is your voice and the music together. Listen, then tell Frank what you'd change, like \"my voice is too quiet\" or \"too much going on\". When it sounds right, finish it."
+    note = "Listen to your voice and the music together. When it sounds right, finish it."
     answers = [
       { label: "It sounds right: finish it", onClick: () => router.push(`/${projectId}/export`), primary: true },
       { label: "Something feels off", onClick: () => startRefine(null) },

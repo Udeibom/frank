@@ -45,8 +45,10 @@ export function FrankNote({ children, aside, answers = [], material, problem, bu
       aria-live="polite"
       aria-busy={busy}
       className={cn(
-        "relative flex items-start justify-between gap-5 overflow-hidden",
-        room ? "w-full rounded-xl border border-line/40 bg-surface-low p-4 shadow-[0_4px_20px_rgba(0,0,0,0.3)]" : "rounded-r-lg border-l-[3px] bg-surface px-5 py-4 shadow-l2",
+        "relative overflow-hidden",
+        room
+          ? "w-full rounded-xl border border-line/40 bg-surface-low p-4 shadow-[0_4px_20px_rgba(0,0,0,0.3)]"
+          : "flex items-start justify-between gap-5 rounded-r-lg border-l-[3px] bg-surface px-5 py-4 shadow-l2",
         room ? "border border-line/40" : cn("border border-line/40", borderColor),
         !problem && !busy && "frank-note-border",
         className,
@@ -60,7 +62,7 @@ export function FrankNote({ children, aside, answers = [], material, problem, bu
         />
       )}
 
-      <div className="flex min-w-0 flex-1 flex-col gap-1 max-w-xl">
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className={room ? "flex items-center gap-3" : "flex items-center gap-2 mb-1"}>
           <span
             className={room ? "flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-frank-container text-xl font-bold italic text-on-primary shadow-[0_0_12px_rgba(245,158,11,0.25)] select-none" : "flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold italic select-none"}
@@ -79,7 +81,7 @@ export function FrankNote({ children, aside, answers = [], material, problem, bu
         {aside && <p className={room ? "mt-1 text-sm text-on-surface-variant" : "mt-1 text-sm text-ink-2"}>{aside}</p>}
       </div>
       {answers.length > 0 && (
-        <div className={room ? "flex shrink-0 flex-wrap items-center gap-2 self-center" : "flex shrink-0 flex-wrap gap-2 pt-1"}>
+        <div className={room ? "mt-4 flex shrink-0 flex-wrap items-center gap-2" : "flex shrink-0 flex-wrap gap-2 pt-1"}>
           {answers.map((a) => (
             <button
               key={a.label}
