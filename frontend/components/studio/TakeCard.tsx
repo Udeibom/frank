@@ -36,6 +36,7 @@ export const INSTRUMENTS: { id: string; label: string }[] = [
 export type TakeAction =
   | { kind: "tune"; mode: "light" | "moderate" | "full" }
   | { kind: "line_up" }
+  | { kind: "shift_timing"; shiftS: number }
   | { kind: "remove_bleed" }
   | { kind: "use_as_melody" }
   | { kind: "quiet" }
@@ -78,6 +79,8 @@ export function TakeCard({ projectId, take, versions, activeId, busy, picked, ca
   const [harmonyType, setHarmonyType] = useState<"above" | "below" | "both">("above")
   const [harmonyPlace, setHarmonyPlace] = useState(0)
   const [showHarmony, setShowHarmony] = useState(false)
+  const [showShift, setShowShift] = useState(false)
+  const [shiftS, setShiftS] = useState(0)
   const facts = take.facts ?? {}
   const beatInMic = (facts.bleed ?? 0) > 0.12
   const all = [take, ...versions]
@@ -90,7 +93,10 @@ export function TakeCard({ projectId, take, versions, activeId, busy, picked, ca
     { label: "Tighten it up", hint: "Nudge every note a little closer", onSelect: () => onAction(target, { kind: "tune", mode: "moderate" }) },
     { label: "Lock it in", hint: "Right on every note: the tuned sound", onSelect: () => onAction(target, { kind: "tune", mode: "full" }) },
     ...(take.params?.song_time
-      ? [{ label: "Line it up with the music", onSelect: () => onAction(target, { kind: "line_up" }) }]
+      ? [
+          { label: "Line it up with the music", onSelect: () => onAction(target, { kind: "line_up" }) },
+          { label: "Slide the timing…", hint: "Move your voice earlier or later against the beat", onSelect: () => setShowShift(true) },
+        ]
       : []),
     ...(beatInMic && take.kind !== "cleaned"
       ? [{ label: "Take the music out of my voice", hint: "The music got into the mic", onSelect: () => onAction(target, { kind: "remove_bleed" }) }]
@@ -220,6 +226,43 @@ export function TakeCard({ projectId, take, versions, activeId, busy, picked, ca
           <button onClick={() => setShowHarmony(false)} className="flex min-h-11 items-center text-ink-2 hover:text-ink">
             Not now
           </button>
+        </div>
+      )}
+
+      {showShift && (
+        <div className="mt-3 rounded-md bg-raised p-3 text-sm text-ink-2" role="group" aria-label="Slide the timing">
+          <p className="mb-2 text-sm text-ink">Slide your voice against the beat.</p>
+          <p className="mb-3 text-xs text-ink-3">
+            Positive moves your voice later (the beat started later than the laptop thought). Negative moves it earlier.
+          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <input
+              type="range"
+              min={-5}
+              max={5}
+              step={0.1}
+              value={shiftS}
+              onChange={(e) => setShiftS(Number(e.target.value))}
+              aria-label="Shift in seconds"
+              className="h-2 w-48 accent-[rgb(var(--voice))]"
+            />
+            <span className="w-16 text-sm tabular-nums text-ink">
+              {shiftS > 0 ? "+" : ""}{shiftS.toFixed(1)}s
+            </span>
+            <button
+              disabled={busy || shiftS === 0}
+              onClick={() => {
+                setShowShift(false)
+                onAction(target, { kind: "shift_timing", shiftS })
+              }}
+              className="flex min-h-11 items-center rounded-md border border-line bg-surface px-3 py-1 text-ink hover:border-ink-3 disabled:text-ink-3"
+            >
+              Apply
+            </button>
+            <button onClick={() => { setShowShift(false); setShiftS(0) }} className="flex min-h-11 items-center text-ink-2 hover:text-ink">
+              Cancel
+            </button>
+          </div>
         </div>
       )}
     </article>

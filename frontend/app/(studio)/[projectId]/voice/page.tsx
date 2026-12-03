@@ -24,6 +24,7 @@ import {
   listTakes,
   correctPitch,
   lineUp,
+  shiftTiming,
   removeBleed,
   takeAsMelody,
   makeGuide,
@@ -250,6 +251,12 @@ export default function VoiceRoomPage() {
         return runJob(() => correctPitch(projectId, take.id, action.mode), "Tuning it to the notes of your song…", "Done. Compare it with your original.")
       case "line_up":
         return runJob(() => lineUp(projectId, take.id), "Lining your lines up with the beat…", "Done. Your original is kept.")
+      case "shift_timing":
+        return runJob(
+          () => shiftTiming(projectId, take.id, action.shiftS),
+          `Sliding your voice ${action.shiftS > 0 ? "later" : "earlier"} against the beat…`,
+          "Done. Your original is kept so you can compare.",
+        )
       case "remove_bleed":
         return runJob(() => removeBleed(projectId, take.id), "Taking the music out of your vocal…", "Done. Have a listen with and without.")
       case "harmony":

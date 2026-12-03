@@ -326,6 +326,55 @@ async def run_align_job(job_id: str, project_id: str, take: dict, mode: str) -> 
     await _job(job_id, "Frank couldn't line that take up. Want to try again?", _align_sync, project_id, take, mode, song, beat_url)
 
 
+def _shift_sync(project_id: str, take: dict, shift_s: float) -> dict:
+    """
+    Re-place the take in song time by adjusting the lead-in by `shift_s`.
+    shift_s > 0  →  beat started later than Frank assumed (vocal was placed too early)
+    shift_s < 0  →  beat started earlier than Frank assumed (vocal was placed too late)
+
+    We re-run place_in_song on the original raw recording so the result is clean,
+    not a double-shifted copy of a copy.
+    """
+    params = take.get("params") or {}
+    original_url = params.get("recorded_url") or take["audio_url"]
+    raw = _fetch(original_url)
+    ext = original_url.rsplit("?", 1)[0].rsplit(".", 1)[-1].lower()
+    if ext not in ("wav",):
+        from app.services.audio.convert import to_wav as _to_wav
+        raw = _to_wav(raw, input_ext=ext if ext.isalnum() and len(ext) <= 5 else "webm")
+
+    original_lead_in = float(params.get("lead_in_s") or 0.0)
+    delay_s          = float(params.get("delay_ms",   0.0)) / 1000.0
+    beat_offset_s    = float(params.get("beat_offset_s", 0.0))
+
+    # shift_s > 0: vocal was too early → increase lead_in so more silence is trimmed
+    # shift_s < 0: vocal was too late → decrease lead_in so less is trimmed
+    new_lead_in = max(0.0, original_lead_in + shift_s)
+
+    mono = _read_mono(raw)
+    from app.services.audio import align as align_svc
+    placed = align_svc.place_in_song(mono, pitch_svc.SR, new_lead_in, delay_s, beat_offset_s)
+
+    shift_ms = round(shift_s * 1000)
+    direction = "later" if shift_s > 0 else "earlier"
+    label = f"{take.get('label') or 'Take'} · shifted {abs(shift_ms)}ms {direction}"
+    derived = _derive(
+        project_id, take, placed, "lined_up", label,
+        {"shift_s": shift_s, "lead_in_s": new_lead_in},
+        {"sits_ms": None},
+    )
+    return {
+        "take_id": derived["id"],
+        "parent_take_id": take["id"],
+        "shift_s": shift_s,
+        "message": f"I moved your voice {abs(shift_ms)} ms {direction}. Your original is kept so you can compare.",
+    }
+
+
+async def run_shift_job(job_id: str, project_id: str, take: dict, shift_s: float) -> None:
+    await _job(job_id, "Frank couldn't shift the timing. Want to try again?", _shift_sync, project_id, take, shift_s)
+
+
 async def _beat_url(project_id: str, take: dict) -> str | None:
     bvid = (take.get("params") or {}).get("beat_version_id")
     if not bvid:

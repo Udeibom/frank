@@ -104,6 +104,10 @@ export function lineUp(projectId: string, takeId: string, mode: "moderate" | "fu
   return api.post<Job>(`/projects/${projectId}/voice/takes/${takeId}/align`, { mode })
 }
 
+export function shiftTiming(projectId: string, takeId: string, shiftS: number): Promise<Job> {
+  return api.post<Job>(`/projects/${projectId}/voice/takes/${takeId}/shift`, { shift_s: shiftS })
+}
+
 export function removeBleed(projectId: string, takeId: string): Promise<Job> {
   return api.post<Job>(`/projects/${projectId}/voice/takes/${takeId}/remove-bleed`)
 }

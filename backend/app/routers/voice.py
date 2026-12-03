@@ -8,6 +8,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPExcepti
 from app.auth import get_current_user_id
 from app.models.voice import (
     AlignRequest,
+    ShiftRequest,
     VocalTakeResponse,
     UploadTakeResponse,
     CorrectPitchRequest,
@@ -181,6 +182,19 @@ async def correct_pitch(project_id: str, take_id: str, body: CorrectPitchRequest
     """Tune a take toward the song's own notes (requirement 2). Makes a new version; the take is kept."""
     take = await _owned_take(project_id, take_id)
     return await _job(project_id, "pitch_correction", background, vr.run_tune_job, project_id, take, body.mode)
+
+
+@router.post("/takes/{take_id}/shift", response_model=JobResponse)
+async def shift_take(project_id: str, take_id: str, body: ShiftRequest, background: BackgroundTasks) -> JobResponse:
+    """
+    Re-place the take in song time by sliding it forward (shift_s > 0) or back (shift_s < 0).
+    Useful when the beat was playing on a different device and the placement is off.
+    Re-processes from the original raw recording; nothing is overwritten.
+    """
+    take = await _owned_take(project_id, take_id)
+    if not (take.get("params") or {}).get("song_time"):
+        raise HTTPException(status_code=409, detail="This take wasn't recorded over a beat, so there's no placement to adjust.")
+    return await _job(project_id, "vocal_shift", background, vr.run_shift_job, project_id, take, body.shift_s)
 
 
 @router.post("/takes/{take_id}/align", response_model=JobResponse)

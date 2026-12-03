@@ -32,6 +32,16 @@ class AlignRequest(BaseModel):
     mode: Literal["moderate", "full"] = "moderate"     # the gentlest setting never moves timing
 
 
+class ShiftRequest(BaseModel):
+    """
+    Re-place the take in song time by sliding it forward or back.
+    shift_s > 0 moves the vocal later (beat started later than Frank thought);
+    shift_s < 0 moves it earlier.
+    The original recording (params.recorded_url) is re-processed; nothing is overwritten.
+    """
+    shift_s: float = Field(ge=-10.0, le=10.0)
+
+
 class SwapRequest(BaseModel):
     phrase_index: int = Field(ge=0)
     take_id: str
