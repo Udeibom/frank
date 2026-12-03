@@ -691,12 +691,30 @@ def _follow_sync(project_id: str, take: dict | None, vocal_url: str, lyrics: str
     acc = accompany.plan(sung, grid, sections, fp, how)
     if acc is None:
         return None
+    
+    # Preserve layer removal/mute operations from the parent beat. When follow_voice
+    # rebuilds, it generates fresh sections — without this, every mute and remove the
+    # user applied before is lost and drums come back (bug: Dec 2 2026).
+    parent_ops = (sung_over or {}).get("params", {}).get("operations", [])
+    for op in parent_ops:
+        if op.get("op") == "remove_part":
+            part_name = op.get("part")
+            scope = op.get("section")  # None means all sections, else a list of indices
+            targets = acc.sections if scope is None else [s for s in acc.sections if s.index in scope]
+            for s in targets:
+                if part_name in s.layers:
+                    s.layers.remove(part_name)
+    
     key_name, mode = acc.key.split(" ", 1)
     fp = {**fp, "key": acc.key, "mode": mode, "music_start_s": round(grid.start_s, 4), "follows_voice": True}
     fp.pop("key_from_tune", None)
     sung_params = (sung_over or {}).get("params") or {}
+    # Store the preserved operations in the new beat's params for history
+    preserved_ops = [op for op in parent_ops if op.get("op") in ("remove_part", "mute", "unmute")]
+    all_ops = [{"op": "follow_voice", "how": how}] + preserved_ops
+    
     version = _rerender_and_persist_sync(
-        project_id, acc.sections, fp, label, seed, None, [FOLLOWED], [{"op": "follow_voice", "how": how}],
+        project_id, acc.sections, fp, label, seed, None, [FOLLOWED], all_ops,
         profile=beat_engine.profile_from_params(sung_params),
         structure_provenance=sung_params.get("structure_provenance"),
     )
