@@ -47,7 +47,7 @@ export function FrankNote({ children, aside, answers = [], material, problem, bu
       className={cn(
         "relative overflow-hidden",
         room
-          ? "w-full rounded-xl border border-line/40 bg-surface-low p-4 shadow-[0_4px_20px_rgba(0,0,0,0.3)]"
+          ? "w-full rounded-xl border border-line/40 bg-surface-low p-5 shadow-[0_4px_20px_rgba(0,0,0,0.3)]"
           : "flex items-start justify-between gap-5 rounded-r-lg border-l-[3px] bg-surface px-5 py-4 shadow-l2",
         room ? "border border-line/40" : cn("border border-line/40", borderColor),
         !problem && !busy && "frank-note-border",
