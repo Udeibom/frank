@@ -102,6 +102,5 @@ Frank's own source code is MIT (see `LICENSE`). Frank is stitched together from 
 - Tailwind CSS: MIT
 - Tiptap: MIT
 - WaveSurfer.js: BSD-3
-- MediaPipe Tasks: Apache-2.0
 - fast-check: MIT
 - vitest: MIT

@@ -1,8 +1,7 @@
-/** Property tests for the frontend pieces of frankenstein spec 14 (version tree, conducting, lyric lines). */
+/** Property tests for the frontend pieces of frankenstein spec 14 (version tree, lyric lines). */
 import { describe, expect, it } from "vitest"
 import fc from "fast-check"
 import { layoutTree, type TreeVersion } from "@/lib/songTree"
-import { handToLevel } from "@/components/studio/BlendOrgans"
 import { matchLines } from "@/components/studio/LyricsEditor"
 import type { LyricLineSound } from "@/types/api"
 
@@ -35,18 +34,6 @@ describe("song family tree", () => {
   it("survives a broken history (a cycle or a missing parent)", () => {
     const placed = layoutTree([{ id: "a", parent_id: "b" }, { id: "b", parent_id: "a" }, { id: "c", parent_id: "gone" }])
     expect(placed).toHaveLength(3)
-  })
-})
-
-describe("conducting", () => {
-  it("a higher hand is never softer, and the change stays within nine steps", () => {
-    fc.assert(
-      fc.property(fc.double({ min: 0, max: 1, noNaN: true }), fc.double({ min: 0, max: 1, noNaN: true }), (a, b) => {
-        const [high, low] = a <= b ? [a, b] : [b, a]                 // smaller y is higher in the picture
-        expect(handToLevel(high)).toBeGreaterThanOrEqual(handToLevel(low))
-        expect(Math.abs(handToLevel(a))).toBeLessThanOrEqual(9)
-      }),
-    )
   })
 })
 

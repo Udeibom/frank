@@ -110,8 +110,6 @@ Rule checks that changed the plan:
 3. THE Finish room SHALL offer "Download the notes" (MIDI) and a credits page (who and what made each part,
    what needs attribution).
 4. THE Voice room SHALL offer a 20-second headphone check.
-5. THE Blend room SHALL offer an optional "conduct" mode: a raised or lowered hand seen by the camera
-   (MediaPipe, in the browser, no audio processed) shapes a part's level.
 
 ### Requirement 9 - Rules and data
 #### Acceptance Criteria

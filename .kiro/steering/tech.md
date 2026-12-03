@@ -11,7 +11,6 @@ Every technology choice must work on a free tier and must not require GPU comput
 - **AudioEngine** (`frontend/store/audio.ts`) — the one place anything plays from. No other component creates an Audio element.
 - **Web Audio API** — low-level recording, level metering, session playback for aligned takes
 - **MediaRecorder API** — in-browser vocal recording
-- **MediaPipe HandLandmarker** (`@mediapipe/tasks-vision`) — camera gesture input in the Blend room (ConductPanel in `frontend/components/studio/BlendOrgans.tsx`). Runs in the browser; the camera picture never leaves the device
 - **Zustand** — client-side state management (`project.ts`, `session.ts`, `audio.ts`, `song.ts`, `directions.ts`)
 - **Supabase Realtime** — live job updates; the browser subscribes to `postgres_changes` on `async_jobs` and gets instant notifications. Polling is the fallback when Realtime is unavailable
 - **shadcn/ui** — UI component library (button, textarea, choice-menu)
@@ -69,7 +68,7 @@ Mined datasets committed as small JSON (never the source files themselves): Groo
 
 ## Key Architectural Principles
 
-1. **The frontend never processes audio** — all DSP happens server-side. The browser records, plays back, and runs MediaPipe gesture detection only.
+1. **The frontend never processes audio** — all DSP happens server-side. The browser records and plays back only.
 2. **Every audio operation is versioned** — nothing is ever destructively overwritten. The `song_facet_versions` table keeps every change with its parent.
 3. **The LLM never outputs audio** — it outputs plain language and structured parameters that the audio pipeline and `services/team/plain.py` act on.
 4. **Free tier first** — if a component requires paid access, find the open-source or free-tier equivalent before considering paid options.

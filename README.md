@@ -23,7 +23,7 @@ and keeps going from there. Seven rooms, always open, never locked:
 | **Feeling** | Find the feeling through short sounds and conversation. Hum or tap to show it |
 | **Music** | Frank's own music engine builds the beat (around your hum, if you gave one), with real drummers' feel, chords shaped by real songs, and recorded piano and strings. Change any part of any section in plain words, or ask for a new part written around your tune |
 | **Voice** | Sing along with the tune, or with a guide voice that sings your words. Frank lines takes up with the beat, tunes them to *your song's* notes, takes out room noise or the beat that leaked into the mic, builds the best version line by line, adds a harmony that follows the chords, and can play your hum as a violin |
-| **Blend** | Every part of the music mixed separately — "the piano's too loud in the bridge" just works. Add a real recorded atmosphere such as rain or a city at night. Raise or lower a part by holding your hand in front of the camera; the picture never leaves your browser |
+| **Blend** | Every part of the music mixed separately — "the piano's too loud in the bridge" just works. Add a real recorded atmosphere such as rain or a city at night |
 | **Finish** | Frank asks if it matches what you first described and finishes it to streaming loudness, or to match a song you point at. Download the song, its separate parts, or its notes for any music app, with the credits it needs |
 | **Yours** | The identity brief: your own words and images for the song, what to keep and what you turned down. Frank's whole team reads it so every change protects what makes it yours |
 

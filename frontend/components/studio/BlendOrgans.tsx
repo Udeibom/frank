@@ -1,16 +1,14 @@
 "use client"
 
 /**
- * Three of Frank's organs in the Blend room (frankenstein spec 14):
+ * Two of Frank's organs in the Blend room (frankenstein spec 14):
  * - ListenPanel (2.3): Frank listens to the song like a person would (Gemini), with its own measurements beside;
  *   a note the measurements confirm can go straight to "fix it"; the rest are said as "I think".
  * - AtmospherePanel (3.7): a real recorded sound, or one made from the song's feeling, as one removable layer.
- * - ConductPanel (8.5): raise or lower a hand in front of the camera to set a part's level. The camera picture is
- *   read in the browser by MediaPipe and never leaves it; no sound is processed.
  */
 
-import { useEffect, useRef, useState } from "react"
-import { Ear, Waves, Hand, Loader2 } from "lucide-react"
+import { useEffect, useState } from "react"
+import { Ear, Waves, Loader2 } from "lucide-react"
 import { pollJob } from "@/lib/api/jobs"
 import { addAtmosphere, listenToSong, switchAtmosphere } from "@/lib/api/organs"
 import { GeminiNotice } from "@/components/studio/GeminiNotice"
@@ -137,95 +135,3 @@ export function AtmospherePanel({ projectId, current, onDone }: { projectId: str
   )
 }
 
-const WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm"
-const MODEL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
-
-/** Hand height (0 top .. 1 bottom of the picture) to a level change in loudness steps, -9 .. +9. */
-export function handToLevel(y: number): number {
-  const clamped = Math.max(0.15, Math.min(0.85, y))
-  return Math.round(((0.5 - clamped) / 0.35) * 9)
-}
-
-export function ConductPanel({ parts, onSet }: { parts: string[]; onSet: (part: string, deltaDb: number) => void }) {
-  const video = useRef<HTMLVideoElement>(null)
-  const [on, setOn] = useState(false)
-  const [part, setPart] = useState(parts[0] ?? "drums")
-  const [level, setLevel] = useState<number | null>(null)
-  const [problem, setProblem] = useState<string | null>(null)
-  const stopRef = useRef<() => void>(() => {})
-
-  useEffect(() => () => stopRef.current(), [])
-
-  async function start() {
-    setProblem(null)
-    try {
-      const { FilesetResolver, HandLandmarker } = await import("@mediapipe/tasks-vision")
-      const files = await FilesetResolver.forVisionTasks(WASM)
-      const hands = await HandLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: MODEL }, runningMode: "VIDEO", numHands: 1 })
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 240 }, audio: false })
-      if (!video.current) return
-      video.current.srcObject = stream
-      await video.current.play()
-      setOn(true)
-      let raf = 0
-      const tick = () => {
-        if (!video.current) return
-        const res = hands.detectForVideo(video.current, performance.now())
-        const wrist = res.landmarks?.[0]?.[9]           // the middle of the palm
-        setLevel(wrist ? handToLevel(wrist.y) : null)
-        raf = requestAnimationFrame(tick)
-      }
-      raf = requestAnimationFrame(tick)
-      stopRef.current = () => {
-        cancelAnimationFrame(raf)
-        stream.getTracks().forEach((t) => t.stop())
-        hands.close()
-        setOn(false)
-      }
-    } catch {
-      setProblem("I couldn't use the camera. Check your browser let me, or use the louder and softer buttons instead.")
-    }
-  }
-
-  return (
-    <section aria-labelledby="conduct" className="flex flex-col gap-3 rounded-md border border-line bg-surface p-4">
-      <h2 id="conduct" className="flex items-center gap-2 text-base text-ink">
-        <Hand className="h-4 w-4" aria-hidden="true" /> Conduct it
-      </h2>
-      <p className="text-sm text-ink-2">Raise your hand to bring a part up, lower it to bring it down, then keep the level. Your camera stays on this computer.</p>
-      <div className="flex flex-wrap items-center gap-2">
-        <select value={part} onChange={(e) => setPart(e.target.value)} aria-label="Which part to conduct" className="min-h-11 rounded-md border border-line bg-raised px-2 py-1 text-sm text-ink">
-          {parts.map((p) => (
-            <option key={p} value={p}>
-              {PART_NAMES[p] ?? p}
-            </option>
-          ))}
-        </select>
-        {!on ? (
-          <button onClick={() => void start()} className="rounded-md border border-line px-3 py-1 text-sm text-ink hover:border-ink-3">Start the camera</button>
-        ) : (
-          <>
-            <button
-              disabled={level === null || level === 0}
-              onClick={() => {
-                if (level) onSet(part, level)
-                stopRef.current()
-              }}
-              className="flex min-h-11 items-center rounded-md border border-line px-3 py-1 text-sm text-ink hover:border-ink-3 disabled:text-ink-3"
-            >
-              Keep this level
-            </button>
-            <button onClick={() => stopRef.current()} className="text-sm text-ink-2 hover:text-ink">Stop</button>
-          </>
-        )}
-      </div>
-      <div className={on ? "flex items-center gap-4" : "hidden"}>
-        <video ref={video} muted playsInline className="h-24 w-32 -scale-x-100 rounded-sm bg-raised object-cover" aria-label="Your camera" />
-        <p className="text-sm text-ink" role="status" aria-live="polite">
-          {level === null ? "Show me your hand." : level === 0 ? "As it is." : level > 0 ? `Louder by ${level}.` : `Softer by ${-level}.`}
-        </p>
-      </div>
-      {problem && <p className="text-sm text-problem">{problem}</p>}
-    </section>
-  )
-}

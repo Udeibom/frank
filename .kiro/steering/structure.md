@@ -31,7 +31,7 @@ Frank/
 │   │   ├── ui/                  # shadcn/ui base components (button, textarea, choice-menu)
 │   │   ├── shell/               # SongStrip, Rail, FrankPanel, SongTree, NextStepBar, StartDrawer
 │   │   ├── studio/              # Room-specific: DirectionCard, BeatTimeline, BeatVersions,
-│   │   │                        #   BlendOrgans (ListenPanel, AtmospherePanel, ConductPanel),
+│   │   │                        #   BlendOrgans (ListenPanel, AtmospherePanel),
 │   │   │                        #   HumIntake, RhythmIntake, Arrangement
 │   │   ├── audio/               # PlayButton, Waveform, VocalRecorder, PitchDisplay,
 │   │   │                        #   HeadphoneCheck, DelayCheck, SoundShape

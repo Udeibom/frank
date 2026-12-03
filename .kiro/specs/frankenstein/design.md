@@ -8,7 +8,7 @@
 | Space `frank-ears` (Gradio, ZeroGPU hardware, CPU by default) | `spaces/frank-ears/` in this repo, pushed to HF | CLAP, Discogs-EffNet + mood heads (ONNX), allin1, Chordino, BS-RoFormer, Audiobox Aesthetics, PESTO, GoEmotions, Matchering, DeepFilterNet |
 | Space `frank-hands` (Gradio, ZeroGPU) | `spaces/frank-hands/` | Anticipatory Music Transformer, DDSP timbre, DiffSinger guide, Kokoro, Stable Audio 3 Small, Diff-MST, ACE-Step (blind test only) |
 | Kaggle notebooks (offline) | `data/mining/*.py`, run with the Kaggle CLI | Groove MIDI templates, Chordonomicon tables, Lakh/Slakh arrangement stats, Song Describer calibration, MTG-Jamendo mood check |
-| Browser | Next.js | WaveSurfer, Tiptap, React Flow, MediaPipe hands, Realtime subscription. Plays and records only. |
+| Browser | Next.js | WaveSurfer, Tiptap, React Flow, Realtime subscription. Plays and records only. |
 
 Free accounts can host two ZeroGPU Spaces, so all models go in these two. Each Space function runs on CPU unless
 it is marked `@spaces.GPU`; GPU is used only where CPU is too slow (Stable Audio, ACE-Step, Diff-MST, BS-RoFormer
@@ -91,7 +91,7 @@ on long files). ZeroGPU quota is per caller, so every GPU function has a CPU pat
   `mix_params`.
 - **Open-Meteo** (`services/intake/moment.py`): time of day and weather to feeling words.
 - **Realtime** (frontend `lib/api/realtime.ts`): subscribe to the job row; poll as fallback.
-- **WaveSurfer, Tiptap, React Flow, MediaPipe**: frontend components named in tasks.
+- **WaveSurfer, Tiptap, React Flow**: frontend components named in tasks.
 - **Region gate** (`services/region.py`): the frontend sends `X-Frank-Region` from a Vercel edge route that reads
   `x-vercel-ip-country`; the backend skips Gemini for EEA, CH and GB.
 

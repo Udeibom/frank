@@ -30,7 +30,7 @@ Frank's users own **words, a voice and a feeling**, and no equipment. The interf
 | **Feeling** | `feel` | Listening bench: direction cards that stay in time with each other |
 | **Music** | `beat` | Arrangement view: sections, their layers, a waveform |
 | **Voice** | `voice` | Vocal session: takes, alignment waveform, PitchDisplay, guide |
-| **Blend** | `mix` | ListenPanel (the Listener's report), AtmospherePanel, ConductPanel |
+| **Blend** | `mix` | ListenPanel (the Listener's report), AtmospherePanel |
 | **Finish** | `export` | Final listen, intent check, surprise, download |
 | **Yours** | `yours` | Identity brief: your words and images, what to keep and avoid |
 

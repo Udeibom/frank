@@ -13,7 +13,7 @@ import {
   type ChatTurn,
 } from "@/components/conversation/ConversationPanel"
 import { StemBalance } from "@/components/studio/StemBalance"
-import { AtmospherePanel, ConductPanel, ListenPanel } from "@/components/studio/BlendOrgans"
+import { AtmospherePanel, ListenPanel } from "@/components/studio/BlendOrgans"
 import { MixVersions, mixTrack, summarize } from "@/components/studio/MixVersions"
 import { FrankNote } from "@/components/conversation/FrankNote"
 import { PlayButton } from "@/components/audio/PlayButton"
@@ -426,9 +426,6 @@ export default function MixRoomPage() {
               current={(activeVersion?.mix_params as { atmosphere?: { enabled?: boolean; plain?: string } } | undefined)?.atmosphere ?? null}
               onDone={() => void loadVersions()}
             />
-            {songParts?.parts && songParts.parts.length > 0 && (
-              <ConductPanel parts={songParts.parts} onSet={(part, d) => void changePart(part, { level_delta_db: d })} />
-            )}
           </div>
         )}
 

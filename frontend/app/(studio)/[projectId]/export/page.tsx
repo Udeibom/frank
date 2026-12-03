@@ -138,6 +138,7 @@ export default function ExportRoomPage() {
   async function download() {
     if (!finished) return
     setError(null)
+    setWorking("Preparing your download…")
     try {
       let id = finished.exportId
       if (which === "as_mixed") {
@@ -145,10 +146,12 @@ export default function ExportRoomPage() {
         id = ((await pollJob(job_id)).result as { export_id: string }).export_id
       }
       const info = await getDownloadInfo(projectId, id)
-      clickDownload(info.url, info.filename)
+      await clickDownload(info.url, info.filename)
       setDownloaded(true)
     } catch {
       setError("Something went wrong preparing your download. Want to try again?")
+    } finally {
+      setWorking(null)
     }
   }
 
@@ -157,7 +160,7 @@ export default function ExportRoomPage() {
     setError(null)
     try {
       const r = await separatePartsZip(projectId)
-      clickDownload(r.zip_url, "separate-parts.zip")
+      await clickDownload(r.zip_url, "separate-parts.zip")
     } catch (err) {
       setError(err instanceof Error && err.message ? err.message : "Frank couldn't put the parts together. Want to try again?")
     } finally {
@@ -188,13 +191,17 @@ export default function ExportRoomPage() {
     router.push(`/${projectId}/mix`)
   }
 
-  function clickDownload(url: string, filename: string) {
+  async function clickDownload(url: string, filename: string) {
+    const resp = await fetch(url)
+    const blob = await resp.blob()
+    const objectUrl = URL.createObjectURL(blob)
     const a = document.createElement("a")
-    a.href = url
+    a.href = objectUrl
     a.download = filename
     document.body.appendChild(a)
     a.click()
     document.body.removeChild(a)
+    URL.revokeObjectURL(objectUrl)
   }
 
   if (loadError) {

@@ -15,7 +15,6 @@ The frontend is a playback and recording surface. The backend is the studio. All
 - **Real-time monitoring**: During recording, route microphone input through Web Audio API for level metering only (no processing)
 - **Waveform display**: Fetch peaks from `GET /song/peaks` and render via WaveSurfer.js
 - **Session playback**: `lib/audio/sessionPlayer.ts` plays aligned takes (beat + vocal) in Web Audio for sample-accurate timing, pauses the main AudioEngine while it runs
-- **Camera gesture**: `ConductPanel` in BlendOrgans runs MediaPipe HandLandmarker in-browser to map hand height to part level. The camera picture never reaches the server.
 
 ## Headphone Detection and Handling
 

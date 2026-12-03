@@ -115,8 +115,8 @@ rooms. Each task is ticked only with evidence (file, test, live check). Live che
   - _Requirements: 6.1, 6.6, 6.7, 2.1_
 - [ ] 51. Voice: headphone check, quiet take, hum as instrument, sung guide, redo a line — _NOT DONE: HeadphoneCheck.tsx, quiet take (live ok) and sung guide (live ok) exist. MISSING: 'redo a line' (task 8) and hum as instrument (task 34, failing live)_
   - _Requirements: 8.4, 4.1, 4.2, 4.3, 4.4_
-- [ ] 52. Blend: Frank listens (Gemini), mix like the reference, conduct mode (MediaPipe) — _NOT DONE: conduct mode exists (`BlendOrgans.tsx`, MediaPipe in package.json) and type-checks, but: Frank listens through Gemini is unproven live (task 11) and 'mix like the reference' was dropped with Diff-MST (task 38). Conduct mode not tried with a camera_
-  - _Requirements: 2.3, 6.5, 8.5_
+- [ ] 52. Blend: Frank listens (Gemini), mix like the reference — _NOT DONE: Frank listens through Gemini is unproven live (task 11) and 'mix like the reference' was dropped with Diff-MST (task 38)_
+  - _Requirements: 2.3, 6.5_
 - [ ] 53. Music: accompaniment from the tune, atmosphere layer, looser/tighter drums — _NOT DONE: looser and tighter drums are in `Arrangement.tsx` (ops tested). MISSING: accompaniment not seen end to end from a hummed tune, and the atmosphere layer failed live on 21 Nov (no Freesound key then; works locally)_
   - _Requirements: 3.1, 3.4, 3.7_
 - [x] 54. Frank speaks toggle — _Evidence: toggle in `components/conversation/ConversationPanel.tsx`, `POST` speak in `routers/conversation.py:86` (off by default); live: conversation/speak ok in the 21 Nov Kaggle log. Screen type-checked only_
