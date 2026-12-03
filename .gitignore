@@ -71,3 +71,6 @@ backend/assets/words.sqlite
 backend/assets/sfz/
 backend/assets/plugins/
 tools/spaces/.venv/
+
+# Supabase CLI / MCP cache (created locally, not part of the project)
+supabase/
