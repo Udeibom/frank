@@ -348,9 +348,11 @@ export default function MixRoomPage() {
           </div>
         </div>
 
-        <FrankNote aside={aside} answers={answers} problem={failed} busy={rendering} appearance="room" roleLabel="Producer Note">
-          {note}
-        </FrankNote>
+        <div className="mx-auto w-full max-w-[1020px]">
+          <FrankNote aside={aside} answers={answers} problem={failed} busy={rendering} appearance="room" roleLabel="Producer Note">
+            {note}
+          </FrankNote>
+        </div>
 
         {(hasMix || rendering) && (
           <section aria-labelledby="listen-heading" className="stitch-panel flex flex-col gap-4 p-4 sm:p-5">
