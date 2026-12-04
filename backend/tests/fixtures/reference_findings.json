@@ -1,4 +1,93 @@
 {
- "findings": [],
+ "findings": [
+  {
+   "id": "part_busy",
+   "severity": "worth_a_look",
+   "sections": [
+    1
+   ],
+   "plain": "The drums plays far more notes than the other parts."
+  },
+  {
+   "id": "part_busy",
+   "severity": "worth_a_look",
+   "sections": [
+    2
+   ],
+   "plain": "The drums plays far more notes than the other parts."
+  },
+  {
+   "id": "part_busy",
+   "severity": "worth_a_look",
+   "sections": [
+    2
+   ],
+   "plain": "The piano plays far more notes than the other parts."
+  },
+  {
+   "id": "part_busy",
+   "severity": "worth_a_look",
+   "sections": [
+    3
+   ],
+   "plain": "The drums plays far more notes than the other parts."
+  },
+  {
+   "id": "part_busy",
+   "severity": "worth_a_look",
+   "sections": [
+    3
+   ],
+   "plain": "The piano plays far more notes than the other parts."
+  },
+  {
+   "id": "part_busy",
+   "severity": "worth_a_look",
+   "sections": [
+    4
+   ],
+   "plain": "The drums plays far more notes than the other parts."
+  },
+  {
+   "id": "part_busy",
+   "severity": "worth_a_look",
+   "sections": [
+    4
+   ],
+   "plain": "The piano plays far more notes than the other parts."
+  },
+  {
+   "id": "part_busy",
+   "severity": "worth_a_look",
+   "sections": [
+    5
+   ],
+   "plain": "The piano plays far more notes than the other parts."
+  },
+  {
+   "id": "part_busy",
+   "severity": "worth_a_look",
+   "sections": [
+    6
+   ],
+   "plain": "The running pattern plays far more notes than the other parts."
+  },
+  {
+   "id": "part_busy",
+   "severity": "worth_a_look",
+   "sections": [
+    6
+   ],
+   "plain": "The drums plays far more notes than the other parts."
+  },
+  {
+   "id": "part_busy",
+   "severity": "worth_a_look",
+   "sections": [
+    6
+   ],
+   "plain": "The piano plays far more notes than the other parts."
+  }
+ ],
  "accepted": []
 }
