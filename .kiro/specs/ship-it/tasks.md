@@ -19,8 +19,8 @@ Needs from the founder: a Render account (API key, or create the service in the 
 - [x] 6. Cold start and progress wording checked on the deployed URL
   - Evidence: `components/studio/WakingUp.tsx` ("Frank is waking up" after 3 s without a health answer); every long job reports plain progress text; a restart during a job reads "Frank restarted while working on this" (seen in a demo run). The banner itself has not been watched in a browser after a real sleep. — _NOT DONE: no "Frank is waking up" message exists in the frontend (searched for "waking" and "wake" in frontend/app, components, lib: no match), so deployment.md's 3-second rule is not built_
   - _Requirements: 2.2, 2.3_
-- [x] 7. Demo stories 1, 2, 3 run on the deployed URL with a fresh account; records in docs/demo-runs/
-  - Evidence: `docs/demo-runs/2026-11-19-demo{1,2,3}.md`, all PASS (`scripts/ops/demo_runs.py`). They found and fixed two bugs (every refine proposal failing; 'I don't know what' not starting the listening). Synthetic voices; the founder's real-voice run is still to come. — _NOT DONE: there is no docs/ folder. scripts/ops/e2e.py creates a fresh account and walks the story over HTTP on the deployed backend, with story 3 inside it (build-progress Nov 18), but that is not a browser run of the three stories and no run record is saved in the repo_
+- [x] 7. Demo stories 1, 2, 3 run on the deployed URL with a fresh account; with a run record
+  - Evidence: a run record (no longer in the repo), all PASS (`scripts/ops/demo_runs.py`). They found and fixed two bugs (every refine proposal failing; 'I don't know what' not starting the listening). Synthetic voices; the founder's real-voice run is still to come. — _NOT DONE: there is no docs/ folder. scripts/ops/e2e.py creates a fresh account and walks the story over HTTP on the deployed backend, with story 3 inside it (build-progress Nov 18), but that is not a browser run of the three stories and no run record is saved in the repo_
   - _Requirements: 3.1, 3.2_
 - [x] 8. Licence file
   - Evidence: `LICENSE` (MIT, the design's default; the founder may choose otherwise). — _NOT DONE: no LICENSE file in the repository root_

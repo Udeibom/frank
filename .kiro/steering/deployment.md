@@ -11,7 +11,7 @@ Every service in Frank's production deployment uses a free tier.
 | Component | Service | Notes |
 |---|---|---|
 | Frontend | Vercel | Unlimited deploys, 100 GB bandwidth/month |
-| Backend API | Render (free Docker web service) | Spins down after 15 min inactivity; `/api/wake` Vercel cron pings it every 10 min |
+| Backend API | Render (free Docker web service) | Spins down after 15 min inactivity; an external cron job calls `/api/wake` every 10 to 14 min |
 | Database | Supabase | 500 MB database, 1 GB storage, 50 MB file uploads |
 | Auth | Supabase Auth | Email + password, no email verification |
 | LLM | Groq | `openai/gpt-oss-120b`; free tier rate limits apply |
@@ -34,7 +34,7 @@ The SoundFont (~39 MB for MuseScore General, MIT licence) is not committed to th
 
 ## Cold Start
 
-Render free tier spins down after 15 minutes of inactivity. The first request after spin-down takes 30–60 seconds. Mitigation: a Vercel cron at `/api/wake` pings `GET /health` every 10 minutes to keep the backend warm. If the health check takes more than 3 seconds, the frontend shows "Frank is waking up…".
+Render free tier spins down after 15 minutes of inactivity. The first request after spin-down takes 30–60 seconds. Mitigation: an external cron job (cron-job.org or similar) calls `/api/wake` every 10 to 14 minutes, and that route pings `GET /health` to keep the backend warm. If the health check takes more than 3 seconds, the frontend shows "Frank is waking up…".
 
 ## Environment Configuration
 
@@ -63,7 +63,7 @@ Upload size limit: 50 MB per file (enforced at the API level). Background audio 
 
 Before any major submission:
 - `backend/scripts/ops/e2e.py` — full walkthrough over real HTTP (creates a throwaway account, runs every room, deletes the account)
-- `backend/scripts/ops/demo_runs.py` — the three demo stories (results recorded in `docs/demo-runs/`)
+- `backend/scripts/ops/demo_runs.py` — the three demo stories (results recorded as run records)
 - `backend/scripts/ops/rls_check.py` — two-user privacy check (user B cannot see user A's songs or taste)
 
 ## Deployment Checklist

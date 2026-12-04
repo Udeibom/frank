@@ -92,12 +92,22 @@ Frank's own source code is MIT (see `LICENSE`). Frank is stitched together from 
 - mir_eval: MIT
 - onnxruntime: MIT
 - gradio_client: Apache-2.0
+- groq (Python client): Apache-2.0
+- supabase-py: MIT
+- uvicorn: BSD-3
+- Pydantic: MIT
+- numba: BSD-2
+- resampy: ISC
+- Basic Pitch is installed separately (see Models), not through `requirements.txt`
 
 **Frontend**
 - Next.js: MIT
 - React: MIT
-- Tone.js: MIT
 - Zustand: MIT
+- @xyflow/react (React Flow): MIT
+- lucide-react: ISC
+- Supabase JS client: MIT
+- Radix UI: MIT
 - shadcn/ui: MIT
 - Tailwind CSS: MIT
 - Tiptap: MIT

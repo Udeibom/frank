@@ -961,7 +961,7 @@ Frank on the public internet, free tier, with the three demo stories working on 
   `/proc/self/status` logged at job end.
 - Supabase Auth: add the Vercel URL to allowed redirect URLs.
 - Demo runs: scripted with the Integration Tester agent and Playwright against the production URL; results in
-  `docs/demo-runs/`.
+  run records.
 - Licence: MIT unless the founder chooses otherwise (the founder's call; flagged).
 
 ### Ship It - Implementation Plan (spec 13)
@@ -981,7 +981,7 @@ Needs from the founder: a Render account (API key, or create the service in the 
   - _Requirements: 1.5_
 - [ ] 6. Cold start and progress wording checked on the deployed URL
   - _Requirements: 2.2, 2.3_
-- [ ] 7. Demo stories 1, 2, 3 run on the deployed URL with a fresh account; records in docs/demo-runs/
+- [ ] 7. Demo stories 1, 2, 3 run on the deployed URL with a fresh account; with a run record
   - _Requirements: 3.1, 3.2_
 - [ ] 8. Licence file
   - _Requirements: 4.1_

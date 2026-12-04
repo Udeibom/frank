@@ -11,16 +11,16 @@ Where something was written but never actually used, we say that too.
 | Kiro feature | What Frank has | Where to look |
 |---|---|---|
 | **Specs** | 26 specs with requirements, design and tasks. 15 written before code was built. 11 written after the code (retrofitted and labelled as such). | `.kiro/specs/` |
-| **Steering** | 10 files. 2 load on every request. 2 load only when a matching file is open (`fileMatch`). The rest load always. `scripts/check_steering.py` fails CI when steering names something that isn't installed. | `.kiro/steering/` |
+| **Steering** | 10 files. 4 load on every request. 6 load only when a matching file is open (`fileMatch`). `scripts/check_steering.py` fails CI when steering names something that isn't installed. | `.kiro/steering/` |
 | **Skills** | 2: `frank-team` (the founder's decisions, role definitions, demo stories) and `producer-craft` (what working producers say about making songs). | `.kiro/skills/` |
-| **Hooks** | 9. 1 blocks writes (PreToolUse). 3 fire on file save. 1 fires after a spec task. 3 fire on agent stop. | `.kiro/hooks/` |
+| **Hooks** | 9. 1 blocks writes (PreToolUse). 4 fire on file save. 1 fires after a spec task. 3 fire on agent stop. | `.kiro/hooks/` |
 | **Custom agents** | 8: Spec Keeper, PBT Author, Listening Lab, Frank Code Reviewer, Frank Integration Tester, Plain Language Auditor, Database Steward, Producer. | `.kiro/agents/` |
 | **MCP servers** | 4: Supabase, Context7, Playwright, and Frank's own Listener (`frank-listener`, tools: `measure_file`, `find_issues_file`, `compare_files`). | `.kiro/settings/mcp.json.example`, `tools/listener_mcp/` |
 | **Power** | `frank-sound-engineering` packages the Listener MCP with its skills so another repo can hear too. | `powers/frank-sound-engineering/` |
 | **CI** | GitHub Actions on every push: four checker scripts, 639 backend tests, a mutation check, frontend type-check, frontend fast-check tests, Next.js build. | `.github/workflows/ci.yml` |
 
-**Tests right now:** 639 collected in the backend, 485 of them Hypothesis properties across 24 files.
-44 fast-check tests in the frontend across 6 files.
+**Tests right now:** 639 collected in the backend, 485 of them Hypothesis properties across 23 files.
+43 fast-check tests in the frontend across 6 files.
 
 ---
 
@@ -61,7 +61,7 @@ The conversion caught two places where the specs had drifted from what was actua
 - The originals described **MusicGen**. The real engine uses FluidSynth and a SoundFont (no free hosted MusicGen exists).
 - The originals described **Basic Pitch**. The real code uses librosa `pyin` (Basic Pitch needs TensorFlow, too heavy for the free tier).
 
-Starting with the auth spec, we ran requirements → design → tasks before writing any code.
+From the newer specs onward (the auth work was the first), we ran requirements → design → tasks before writing code.
 
 ### The specs today
 
@@ -115,7 +115,7 @@ The first Spec Keeper run against the kiro-craft spec (in a later session) found
 
 **Frank Integration Tester** tests the seams between rooms: drives a browser with Playwright, reads `project_active_state` from the database, and checks that what the UI shows matches what the pointer says. It cleans up after itself (deletes test accounts and storage objects).
 
-**Plain Language Auditor** runs `scripts/check_plain_language.py` over the frontend and then audits the LLM prompts, which the script can't reach. First real run found: `PitchDisplay` conveyed tuning state by colour alone (fixed: distinct bar shapes, text legend, screen-reader summary); the Beat prompt told the model to say "pads" (studio slang; fixed); several prompts banned only some jargon (fixed). **Currently has two live findings** in `frontend/app/page.tsx:447`: the taste-profile display says "Tempo & Groove" and mentions BPM in the description text. Exit code is 1.
+**Plain Language Auditor** runs `scripts/check_plain_language.py` over the frontend and then audits the LLM prompts, which the script can't reach. First real run found: `PitchDisplay` conveyed tuning state by colour alone (fixed: distinct bar shapes, text legend, screen-reader summary); the Beat prompt told the model to say "pads" (studio slang; fixed); several prompts banned only some jargon (fixed). It currently reports 0 findings (the earlier "Tempo & Groove" and BPM wording on the landing page is gone).
 
 **Database Steward** writes additive, repeatable migrations with a rollback note, checks the data first, applies with retries, and proves the result.
 
@@ -142,7 +142,7 @@ The first Spec Keeper run against the kiro-craft spec (in a later session) found
 | **Specs match the code when an agent run ends** | Stop (all) | Runs `scripts/check_specs.py`: ticked tasks must name files that exist; parent/child task states must agree; roadmap status must match tasks. | Currently: 0 errors, 0 warnings. |
 | **Steering matches the code** | Stop (all) | Runs `scripts/check_steering.py`: steering must not name libraries not installed or env vars nothing reads. | Currently: 0 errors, 0 warnings. |
 | **Property tests after a spec task** | PostTaskExec | Runs all Hypothesis property tests (`-k properties`) when a spec task is marked done. | Fires in Kiro's native spec flow. Not independently verified that it fires on the right trigger; CI runs the same tests unconditionally. |
-| **No music jargon in screens when a screen file is saved** | PostFileSave (`.tsx` in app or components) | Runs `scripts/check_plain_language.py` on save. | Live findings: 2 (see above). |
+| **No music jargon in screens when a screen file is saved** | PostFileSave (`.tsx` in app or components) | Runs `scripts/check_plain_language.py` on save. | Currently 0 findings. |
 | **Plain-language review of prompt changes** | PostFileSave (prompts, team files, brief, propose) | An agent reads the changed prompt and reports jargon or phrasing that would reach the user. | Found reference-song differences reaching the prompt unfiltered on one run; fixed. |
 | **Listen to the reference song after an engine change** | PostFileSave (generation `*.py`) | Renders a fixed song in the background, runs the Listener, compares with a stored baseline. Reports in `backend/.reference_report.txt`. | Found the intro copying verse 1 after arrangement changes (intro started with the same layers as verse). Fixed. |
 | **Song record tests when its code is saved** | PostFileSave (song record files) | Runs `tests/test_properties_song.py` (~12 s) on save. | Runs; confirms song-record invariants on every save. |
@@ -157,7 +157,7 @@ Three early hooks (spec progress check, component scaffolder, stale import clean
 
 ### Backend: 639 tests, 485 of them properties
 
-The properties cover the invariants the product depends on. Each was verified able to fail before it was counted (the PBT Author's rule; `scripts/mutate_check.py` applies a code break and expects the test to fail). **Mutation coverage is partial**: `mutate_check.py` covers five test files (`refine`, `sing-it`, `finish`, `taste`, `creative-director`). The other 19 property files have no mutation entry yet, so their properties have been checked manually but not by the script.
+The properties cover the invariants the product depends on. Each was verified able to fail before it was counted (the PBT Author's rule; `scripts/mutate_check.py` applies a code break and expects the test to fail). **Mutation coverage is partial**: `mutate_check.py` has 23 entries across six test files (`refine`, `sing`, `finish`, `taste`, `creative_director`, `intention`). The other property files have no mutation entry yet, so their properties have been checked manually but not by the script.
 
 Selected real bugs found by properties during the build:
 
@@ -171,15 +171,15 @@ Selected real bugs found by properties during the build:
 | A take recorded after a comp was ignored by the Mix Room | `test_properties_audio` (vocal resolution) | Upload a take → clear `active_comp_id` |
 | Intro copied verse 1 after arrangement change | `test_properties_engine` | Intro always sparser than the verse |
 
-### Frontend: 44 fast-check tests across 6 files
+### Frontend: 43 fast-check tests across 6 files
 
-`beatEdits.test.ts` (13), `songShape.test.ts` (10), `feelRoom.test.ts` (7), `beatLifecycle.test.ts` (6), `organs.test.ts` (5), `nextStep.test.ts` (3).
+`beatEdits.test.ts` (13), `songShape.test.ts` (10), `feelRoom.test.ts` (7), `beatLifecycle.test.ts` (6), `organs.test.ts` (4), `nextStep.test.ts` (3).
 
 The first frontend property (`sectionAt` in `songShape.test.ts`) found that a time exactly on a section boundary rounded into the wrong section. Fixed the same hour.
 
 ### CI
 
-`.github/workflows/ci.yml` runs on every push to main and on pull requests. Four jobs:
+`.github/workflows/ci.yml` runs on every push to main and on pull requests. Three jobs:
 1. **Checks** (no audio dependencies): `check_specs.py`, `check_architecture.py`, `check_plain_language.py`, `check_steering.py`.
 2. **Backend** (ubuntu-24.04, pinned after `ubuntu-latest` moved and broke audio package names): installs FluidSynth, FFmpeg, librubberband; fetches the SoundFont; runs all 639 tests; runs `mutate_check.py`.
 3. **Frontend**: type-check, `npm test` (vitest fast-check), `next build`.
@@ -190,7 +190,7 @@ The CI `ENVIRONMENT=test` setting disables the Supabase connection in tests that
 
 ## Steering
 
-Ten files. Two (`audio-architecture.md`, `design-and-ui.md`) use `fileMatch` so they only load when a matching file is open, reducing noise. All ten pass `check_steering.py` (0 errors).
+Ten files. Six (`audio-architecture`, `auth`, `deployment`, `design-and-ui`, `feel-lab`, `project-layer`) use `fileMatch` so they only load when a matching file is open, reducing noise. All ten pass `check_steering.py` (0 errors).
 
 The steering checker confirms each file names only libraries that are installed (checked against `requirements.txt` and `package.json`) and environment variables that something actually reads. This runs in CI and on every agent-stop hook.
 
@@ -202,7 +202,7 @@ The steering checker confirms each file names only libraries that are installed 
 
 **`producer-craft`** contains what working producers and songwriters actually say, with sources. Rick Rubin on serving the artist, Dan Wilson and Teddy Geiger on the "sounds like" trap, Jack Antonoff on specificity. Each lesson is paired with what Frank does (or should do) with it. It was consulted when designing the Creative Director spec (which refused to let Frank research or imitate named artists) and the refine loop (which must offer real choices, not generic options).
 
-**`frank-sound-engineering`** Power packages the Listener MCP with its skills so the tooling is portable. It has `POWER.md`, `mcp.json`, `plugin.json`, and three skills: `check-a-render`, `compare-before-after`, `explain-a-finding`. Missing: no steering files in the Power yet (kiro-craft task 8 is open).
+**`frank-sound-engineering`** Power packages the Listener MCP with its skills so the tooling is portable. It has `POWER.md`, `mcp.json`, `plugin.json`, and three skills: `check-a-render`, `compare-before-after`, `explain-a-finding`.
 
 ---
 
@@ -260,10 +260,5 @@ A contract test (`test_llm_client_contract.py`) binds the calls to the installed
 
 ## What is not done
 
-- **Mutation coverage is partial.** `mutate_check.py` covers 5 of 24 property test files. The others have been checked manually but not by the script.
-- **Jargon findings are open.** The plain-language scanner exits 1 today: "Tempo & Groove" and a BPM mention in the taste-profile display on the landing page.
+- **Mutation coverage is partial.** `mutate_check.py` has 23 entries across six test files. The other property files have been checked manually but not by the script.
 - **Kiro CLI and Kiro Crew.** `scripts/listening_regression.sh` is written and has run through Kiro CLI (Listening Lab agent, frank-listener MCP). Kiro Crew is not installed, so the nightly schedule is not running.
-- **Power steering files.** `powers/frank-sound-engineering` has the structure but no steering files inside the Power.
-- **Vocal comp is not visible in the Voice Room.** The comp runs and sets `active_comp_id`, but the Voice Room lists only `vocal_takes`, never `vocal_comps`. The person can't see or choose the comp.
-- **Export quality.** A normal session creates 64 kbps preview mixes. Download re-encodes the active mix to 320 kbps, but if that mix was a preview, the detail was already lost. The export spec says "run a full render if none exists" but the code doesn't do that.
-- **Private audio on Render.** Audio buckets are private and signed. The signed-URL middleware and service-role reads work. But Render's free tier spins down after 15 minutes; on wake-up the first request to a cold server takes 30–60 s. The app shows "Frank is waking up…" but the experience is rough.

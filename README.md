@@ -6,8 +6,7 @@ Frank is a web-based music production studio for people who have music inside th
 instruments and no money for a producer. It is not a song generator: you and Frank work on the song together,
 version by version, until it sounds like the one in your head, with your voice and your words.
 
-**Live:** https://frank-bay-zeta.vercel.app (the free server sleeps after 15 quiet minutes; the first visit
-says "Frank is waking up" for up to a minute).
+**Live:** https://frank-bay-zeta.vercel.app
 
 ---
 
@@ -86,8 +85,8 @@ cd backend && venv/bin/uvicorn app.main:app --reload --port 8000     # API docs 
 cd frontend && npm run dev                                            # http://localhost:3000
 ```
 
-Tests: `cd backend && venv/bin/python -m pytest -q tests` (556 tests, 485 of them Hypothesis property tests) and
-`cd frontend && npx tsc --noEmit && npm test` (44 fast-check property tests). `backend/scripts/mutate_check.py`
+Tests: `cd backend && venv/bin/python -m pytest -q tests` (639 tests, 485 of them Hypothesis property tests) and
+`cd frontend && npx tsc --noEmit && npm test` (43 fast-check tests). `backend/scripts/mutate_check.py`
 breaks the code on purpose to prove the property tests can fail.
 
 ## Deploy
@@ -97,7 +96,7 @@ breaks the code on purpose to prove the property tests can fail.
 - Frontend: `cd frontend && vercel deploy --prod`.
 - Set the environment variables listed in `backend/.env.example` and `frontend/.env.local.example`; `ALLOWED_ORIGINS` is the Vercel URL.
 - Checks against the live site: `backend/scripts/ops/e2e.py` (full walkthrough), `demo_runs.py` (the three demo
-  stories, recorded in `docs/demo-runs/`), `rls_check.py` (two users cannot see each other's songs or taste).
+  stories; it writes a run record to `docs/demo-runs/`), `rls_check.py` (two users cannot see each other's songs or taste).
 
 CI (`.github/workflows/ci.yml`) runs the backend tests with the server's audio libraries, the frontend type check
 and build, and the spec and architecture checkers on every push.
@@ -108,7 +107,7 @@ See [KIRO_USAGE.md](KIRO_USAGE.md): 26 specs (15 written before code, the rest r
 steering with drift checking, two Skills (team roles and producer craft), nine hooks including one that blocks
 secret writes and one that listens to a reference song after every engine change, eight custom agents including a
 Producer that runs the others in order, four MCP servers including Frank's own Listener (also packaged as a Power),
-and 556 backend tests plus 44 frontend tests with 485 + 44 properties proved able to fail.
+and 639 backend tests plus 43 frontend tests. The 485 backend properties are Hypothesis tests, and `mutate_check.py` breaks the code 23 ways across six test files to prove those tests can fail.
 
 Licence: MIT for Frank's own code (`LICENSE`). Models, datasets and tools keep their own licences, and some are
 non-commercial: see [THIRD_PARTY.md](THIRD_PARTY.md). Built with [Kiro](https://kiro.dev) for Kiroween 2026.

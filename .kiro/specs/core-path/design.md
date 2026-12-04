@@ -38,7 +38,7 @@
 
 ## 7. Proof
 - `scripts/ops/e2e_core.py` runs the founder's path with a 4-minute take, from Kaggle (this machine's network
-  drops large requests to Render), and writes `docs/demo-runs/`.
+  drops large requests to Render), and writes run records.
 
 ## 8. Music that plays to the singer (requirement 8)
 - `services/generation/accompany.py` (pure): `grid_from_notes` (the slowest pulse that explains every note start,

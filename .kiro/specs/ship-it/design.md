@@ -12,5 +12,5 @@
   `/proc/self/status` logged at job end.
 - Supabase Auth: add the Vercel URL to allowed redirect URLs.
 - Demo runs: scripted with the Integration Tester agent and Playwright against the production URL; results in
-  `docs/demo-runs/`.
+  run records.
 - Licence: MIT unless the founder chooses otherwise (the founder's call; flagged).

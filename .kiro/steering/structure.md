@@ -24,7 +24,7 @@ Frank/
 │   │   ├── api/
 │   │   │   ├── frank/           # Proxies Frank's plain-language query to the backend
 │   │   │   ├── region/          # Returns x-vercel-ip-country for the Gemini region rule
-│   │   │   └── wake/            # Vercel cron: pings the backend to prevent cold starts
+│   │   │   └── wake/            # Called by an external cron job: pings the backend to prevent cold starts
 │   │   ├── layout.tsx           # Root layout
 │   │   └── page.tsx             # Landing page
 │   ├── components/

@@ -50,7 +50,7 @@ founder: the seven steps below, in this order.
 
 ### Requirement 7 - Tested the way the founder used it
 1. A live run on the deployed site SHALL cover: a slow song from a hum, "make it slower", a 4-minute
-   recording, the mix, listening, atmosphere and finish, and SHALL be recorded in `docs/demo-runs/`.
+   recording, the mix, listening, atmosphere and finish, and SHALL be recorded as run records.
 
 ### Requirement 8 - The music plays to the singer
 The founder, 23 Nov: "Frank needs to understand what the person sang, the same way a human sitting on a piano would

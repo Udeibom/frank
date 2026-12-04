@@ -16,7 +16,7 @@ Every technology choice must work on a free tier and must not require GPU comput
 - **shadcn/ui** — UI component library (button, textarea, choice-menu)
 - **Tailwind CSS** — styling. Dark theme only; `color-scheme: dark` is set unconditionally
 - **TypeScript** — all frontend code is TypeScript
-- Deployed to **Vercel** (free tier). A Vercel cron at `/api/wake` pings the Render backend every 10 minutes to prevent cold starts
+- Deployed to **Vercel** (free tier). An external cron job (cron-job.org or similar) calls `/api/wake` every 10 to 14 minutes. The route pings the Render backend so it does not spin down
 
 ## Backend
 

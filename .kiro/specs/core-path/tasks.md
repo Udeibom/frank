@@ -5,7 +5,7 @@ Ticked only with evidence. Order agreed with the founder (23 Nov): steps 1 to 7.
 ## Step 1. Nothing crashes
 - [x] 1. Migration 012: job payload, claim, heartbeats, `job-inputs` bucket — _Evidence: migration 012 applied live (`payload`, `claim_job`, `worker_heartbeats`, `job-inputs`); tested: claim on an empty queue returns nothing_
   - _Requirements: 1.2, 1.4_
-- [x] 2. `dispatch.py`; every router uses it (bytes staged in storage) — _Evidence: `services/jobs/dispatch.py`; all 26 router call sites use `dispatch.start`; route tests 182 passed; live run: every job queued and claimed (docs/demo-runs/2026-11-23-core-path.md)_
+- [x] 2. `dispatch.py`; every router uses it (bytes staged in storage) — _Evidence: `services/jobs/dispatch.py`; all 26 router call sites use `dispatch.start`; route tests 182 passed; live run: every job queued and claimed (a run record (no longer in the repo))_
   - _Requirements: 1.1, 1.3_
 - [x] 3. Worker on the frank-ears Space (own env, system libraries, assets, secrets); memory limit measured — _Evidence: `app/worker.py`, `spaces/frank-ears/worker_setup.sh` (Python 3.12, sfizz, Dragonfly, SoundFont, samples); heartbeat reports a 99,182 MB limit; live run: all jobs `claimed_by = ears-worker`, peak 1,272 MB_
   - _Requirements: 1.1_
@@ -41,7 +41,7 @@ Ticked only with evidence. Order agreed with the founder (23 Nov): steps 1 to 7.
   - _Requirements: 6.2_
 
 ## Step 7. Proof
-- [x] 14. Live run of the founder's path, recorded in `docs/demo-runs/` — _Evidence: docs/demo-runs/2026-11-23-core-path.md: 16 of 16 PASS on production, 395 s_
+- [x] 14. Live run of the founder's path, recorded as run records — _Evidence: a run record (no longer in the repo): 16 of 16 PASS on production, 395 s_
   - _Requirements: 7.1_
 
 ## Step 8. The music plays to the singer
@@ -49,5 +49,5 @@ Ticked only with evidence. Order agreed with the founder (23 Nov): steps 1 to 7.
   - _Requirements: 8.2, 8.3, 8.4, 8.5_
 - [x] 16. Per-section chords, fractional speed, music start point in the mix, song notes and the Listener — _Evidence: `beat.progression_for`, `fingerprint.normalize`, `mixing.render_mix(beat_start_s)`, `song_notes.from_plan`, `backend/app/services/listener/project.py`; 261 related tests pass_
   - _Requirements: 8.2_
-- [x] 17. Follow job, started after a recording, Music room action, speed refused plainly; live run — _Evidence: `beat_runner.run_follow_voice_job`, `voice_runner.run_after_take_job` (music_job_id), `POST /beat/follow-voice`, Music room 'Build the music around my singing', `ops.apply_speed` refusal; docs/demo-runs/2026-11-23-follow-the-singer.md: 9 of 9 PASS on production; Voice and Music screens type-checked and built, not seen in a browser by me_
+- [x] 17. Follow job, started after a recording, Music room action, speed refused plainly; live run — _Evidence: `beat_runner.run_follow_voice_job`, `voice_runner.run_after_take_job` (music_job_id), `POST /beat/follow-voice`, Music room 'Build the music around my singing', `ops.apply_speed` refusal; a run record (no longer in the repo): 9 of 9 PASS on production; Voice and Music screens type-checked and built, not seen in a browser by me_
   - _Requirements: 8.1, 8.6_
