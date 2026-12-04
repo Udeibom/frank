@@ -262,7 +262,7 @@ A contract test (`test_llm_client_contract.py`) binds the calls to the installed
 
 - **Mutation coverage is partial.** `mutate_check.py` covers 5 of 24 property test files. The others have been checked manually but not by the script.
 - **Jargon findings are open.** The plain-language scanner exits 1 today: "Tempo & Groove" and a BPM mention in the taste-profile display on the landing page.
-- **Kiro CLI and Kiro Crew.** `docs/kiro/crew.md` and `scripts/listening_regression.sh` are written. Nothing has run: Kiro CLI login hasn't happened, and Kiro Crew is not installed. The nightly regression is designed but not running.
+- **Kiro CLI and Kiro Crew.** `scripts/listening_regression.sh` is written and has run through Kiro CLI (Listening Lab agent, frank-listener MCP). Kiro Crew is not installed, so the nightly schedule is not running.
 - **Power steering files.** `powers/frank-sound-engineering` has the structure but no steering files inside the Power.
 - **Vocal comp is not visible in the Voice Room.** The comp runs and sets `active_comp_id`, but the Voice Room lists only `vocal_takes`, never `vocal_comps`. The person can't see or choose the comp.
 - **Export quality.** A normal session creates 64 kbps preview mixes. Download re-encodes the active mix to 320 kbps, but if that mix was a preview, the detail was already lost. The export spec says "run a full render if none exists" but the code doesn't do that.

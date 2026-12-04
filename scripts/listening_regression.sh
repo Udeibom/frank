@@ -5,7 +5,7 @@
 # listen to it through the frank-listener MCP and compare it with the last commit's render. The report lands in
 # ~/frank-listening/regression/<commit>.md (outside the repo: audio and its reports are never committed).
 #
-#   scripts/listening_regression.sh            # run once (Kiro Crew runs this nightly; see docs/kiro/crew.md)
+#   scripts/listening_regression.sh            # run once (a scheduler such as Kiro Crew can run this nightly)
 #
 # Exit 1 when the report says NEW LIKELY PROBLEM.
 set -euo pipefail

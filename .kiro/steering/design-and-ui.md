@@ -6,7 +6,7 @@ fileMatchPattern: ["frontend/app/**/*.tsx", "frontend/components/**/*.tsx", "fro
 
 ## Authority
 
-This file governs the whole interface. It replaces the earlier "dark theme, amber accent, studio metaphor" brief. The reasoning and evidence behind it are in `docs/design-audit/AUDIT.md`; read that before changing any rule here.
+This file governs the whole interface. It replaces the earlier "dark theme, amber accent, studio metaphor" brief. Change a rule here only after trying it in a browser at 1024 px and on a phone.
 
 ## Who the user is
 
