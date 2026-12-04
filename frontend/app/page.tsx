@@ -13,7 +13,6 @@ const NAV_ITEMS: [string, string][] = [
   ["Rooms", "rooms"],
   ["How It Works", "why-frank"],
   ["Philosophy", "philosophy"],
-  ["Listen", "listen"],
 ]
 
 export default function LandingPage() {
@@ -182,12 +181,7 @@ export default function LandingPage() {
             <span>▶</span>
             <span>{buttonLabel}</span>
           </button>
-          <button
-            onClick={() => goTo("listen")}
-            className="flex min-h-12 items-center justify-center rounded-md border border-line px-6 py-3 text-sm text-ink-2 transition-colors hover:border-line hover:text-ink"
-          >
-            Listen to Records Made in Frank
-          </button>
+
         </div>
         {/* Studio screenshot hero */}
         <div
@@ -363,53 +357,7 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* ── Testimonials ────────────────────────────────────────────────────── */}
-      <section id="listen" className="border-t border-line px-6 py-24">
-        <div className="mx-auto max-w-6xl">
-          <p className="mb-2 font-mono text-[11px] uppercase tracking-[0.14em] text-ink-3">Born With Frank</p>
-          <h2 className="mb-10 font-written text-4xl font-normal text-ink">Real Songs. Real Songwriters.</h2>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            {[
-              {
-                tag: "FOLK", title: "Late Night Train", by: "ClaraM • Brooklyn, NY", time: "3:24",
-                quote: "\"Hummed on a voice note at 3 am after revisiting my grandparents' house. Frank gave me the upright piano and what it could feel like. I can still hear the original.\"",
-                stats: "4:04 • Dm • 3 TAKES BEFORE SCORED",
-              },
-              {
-                tag: "SILVER POP", title: "Silver Lake Fog", by: "Marco • Los Angeles, CA", time: "3:04",
-                quote: "\"Started with 4 lines in my Notes app. Frank found the upright piano feel and the gentle groove I was searching for. It filled the room on a Sunday morning.\"",
-                stats: "4:17 • Eb+ • 2 TAKES BEFORE SCORED",
-              },
-              {
-                tag: "DUSTY AMERICANA", title: "Highway Motel", by: "Marcus Thorne • Austin, TX", time: "4:12",
-                quote: "\"I sang into a cheap headphone mic. Frank tuned it without making me sound like a robot and added a lower-pitched descant harmony that I never would have thought of.\"",
-                stats: "4:17 • G+ • 3 TAKES BEFORE SCORED",
-              },
-            ].map(({ tag, title, by, time, quote, stats }) => (
-              <div key={title} className="rounded-md border border-line bg-surface p-5 flex flex-col gap-3">
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-[10px] uppercase tracking-widest text-ink-3">{tag}</span>
-                  <span className="font-mono text-[10px] text-ink-3">{time}</span>
-                </div>
-                <div className="flex items-center gap-3">
-                  <div
-                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md"
-                    style={{ background: "rgb(var(--frank) / 0.15)", border: "1px solid rgb(var(--frank) / 0.2)" }}
-                  >
-                    <span className="text-xs" style={{ color: "rgb(var(--frank))" }}>▶</span>
-                  </div>
-                  <div>
-                    <p className="font-written italic text-sm font-medium text-ink">{title}</p>
-                    <p className="font-mono text-[10px] text-ink-3">{by}</p>
-                  </div>
-                </div>
-                <p className="text-xs italic text-ink-2">{quote}</p>
-                <p className="font-mono text-[10px] text-ink-3 border-t border-line/40 pt-2 mt-auto">{stats}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
+
 
       {/* ── The more you write ─────────────────────────────────────────────── */}
       <section className="border-t border-line bg-surface px-6 py-24">
