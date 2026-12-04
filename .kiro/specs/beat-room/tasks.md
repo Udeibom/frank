@@ -7,9 +7,9 @@
     - _Requirements: 1.3, 1.4_
 
 - [x] 2. Section timeline component — _Evidence: children 2.1-2.2 ticked_
-  - [x] 2.1 Sections across, playing section marked, jump to a section — _Evidence (Nov 19 redesign, replaces BeatTimeline.tsx): `components/studio/Arrangement.tsx` shows the sections as columns sized by their length (minimum 80px so every name fits), marks the playing section and draws the playhead inside it; each section name opens "Play from here" (engine `atFraction`). Seen in a browser Nov 19 (`docs/design-audit/after/22b-music-arrangement.png`). "Play from here" not yet clicked in a browser: see `docs/design-audit/ROOMS.md`_
+  - [x] 2.1 Sections across, playing section marked, jump to a section — _Evidence (Nov 19 redesign, replaces BeatTimeline.tsx): `components/studio/Arrangement.tsx` shows the sections as columns sized by their length (minimum 80px so every name fits), marks the playing section and draws the playhead inside it; each section name opens "Play from here" (engine `atFraction`). Screen type-checks (tsc --noEmit passes). "Play from here" not yet clicked in a browser._
     - _Requirements: 3.1, 3.2_
-  - [x] 2.2 Section label editing (label-only persist) — _Evidence: Arrangement.tsx section menu "Rename" calls `PATCH /beat/sections/{section_index}` (routers/beat.py `update_section`), which changes the label in the stored plan only, no re-render. Rename not yet done in a browser: see `docs/design-audit/ROOMS.md`; no test_
+  - [x] 2.2 Section label editing (label-only persist) — _Evidence: Arrangement.tsx section menu "Rename" calls `PATCH /beat/sections/{section_index}` (routers/beat.py `update_section`), which changes the label in the stored plan only, no re-render. Screen type-checks (tsc --noEmit passes); rename not yet confirmed in a browser._
     - _Requirements: 3.3, 10.3_
 
 - [ ] 3. Stem layer view — _open: 3.1_
