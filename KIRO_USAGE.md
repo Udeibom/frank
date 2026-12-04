@@ -19,7 +19,7 @@ Where something was written but never actually used, we say that too.
 | **Power** | `frank-sound-engineering` packages the Listener MCP with its skills so another repo can hear too. | `powers/frank-sound-engineering/` |
 | **CI** | GitHub Actions on every push: four checker scripts, 639 backend tests, a mutation check, frontend type-check, frontend fast-check tests, Next.js build. | `.github/workflows/ci.yml` |
 
-**Tests right now:** 639 collected in the backend, 485 of them Hypothesis properties across 23 files.
+**Tests right now:** 639 collected in the backend, 485 of them Hypothesis properties across 24 files.
 43 fast-check tests in the frontend across 6 files.
 
 ---
